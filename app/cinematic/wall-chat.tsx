@@ -80,7 +80,7 @@ function Composer({ editorial = false, admin = false, circuit = false, panel, ta
   editorial?: boolean; admin?: boolean; circuit?: boolean; panel?: RefObject<HTMLDivElement | null>;
   target?: GreetingMessage; cancel?: () => void; sent?: () => void;
 }) {
-  const { beginSend, finishSend } = useGreetings();
+  const { beginSend, finishSend, photoUploadsEnabled } = useGreetings();
   const air = useOptionalOnAir();
   const input = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -149,6 +149,11 @@ function Composer({ editorial = false, admin = false, circuit = false, panel, ta
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (picture && !photoUploadsEnabled) {
+      resetPhoto(null);
+      setNotice('Загрузка фотографий закрыта. Можно отправить текстовое сообщение.');
+      return;
+    }
     if (packing || busy || preparing || (!body.trim() && !picture) || !beginSend()) return;
     const form = event.currentTarget;
     const wasFocused = form.contains(document.activeElement);
@@ -212,8 +217,8 @@ function Composer({ editorial = false, admin = false, circuit = false, panel, ta
       <img src={preview} alt="Прикреплённая картинка" />
       <button type="button" onClick={() => { resetPhoto(null); attempt.current = ''; }} disabled={blocked}>Убрать картинку</button>
     </div>}
-    <div className="wall-compose-row">
-      {!simple && attachment}
+    <div className="wall-compose-row" data-photo-uploads={photoUploadsEnabled}>
+      {!simple && photoUploadsEnabled && attachment}
       {simple && <label className="wall-message-label" htmlFor={messageId}>{target ? 'Ответ' : 'Сообщение'}</label>}
       <textarea id={messageId} ref={input} rows={simple ? 3 : 2} maxLength={messageLimit} aria-label={simple ? undefined : target ? 'Текст ответа' : 'Текст сообщения'}
         aria-describedby={target ? replyId : undefined} placeholder={target ? 'Напишите ответ' : 'Напишите сообщение'}
@@ -224,7 +229,7 @@ function Composer({ editorial = false, admin = false, circuit = false, panel, ta
             event.currentTarget.form?.requestSubmit();
           }
         }} />
-      {simple && attachment}
+      {simple && photoUploadsEnabled && attachment}
       <button type="submit" className="wall-send" aria-label={target ? 'Отправить ответ' : 'Отправить сообщение'}
         disabled={blocked || (!body.trim() && !picture)}>
         {busy ? <span className="spinner" /> : <Icon name="send" size={19} />}
@@ -236,7 +241,7 @@ function Composer({ editorial = false, admin = false, circuit = false, panel, ta
 }
 
 function Message({ item, onReply, circuit, toggle, expanded }: {
-  item: GreetingMessage; onReply: () => void; circuit?: boolean; toggle?: () => void; expanded?: boolean;
+  item: GreetingMessage; onReply?: () => void; circuit?: boolean; toggle?: () => void; expanded?: boolean;
 }) {
   const { choose, selected } = useGreetings();
   const air = useOptionalOnAir();
@@ -253,7 +258,7 @@ function Message({ item, onReply, circuit, toggle, expanded }: {
       <NextImage unoptimized src={item.imageUrl} alt="Картинка в сообщении" width={item.imageWidth ?? maxImageEdge} height={item.imageHeight ?? maxImageEdge} loading="lazy" />
     </a>}
     <div className="wall-actions">
-      <button type="button" onClick={onReply}>Ответить</button>
+      {onReply && <button type="button" onClick={onReply}>Ответить</button>}
       {toggle && item.replyCount > 0 && <button type="button" aria-expanded={expanded} onClick={toggle}>
         {expanded ? 'Свернуть ветку' : `Ответы · ${item.replyCount}`}
       </button>}
@@ -269,7 +274,8 @@ function Message({ item, onReply, circuit, toggle, expanded }: {
 
 type ThreadProps = { editorial?: boolean; admin?: boolean; circuit?: boolean };
 function Branch({ root, editorial, admin, circuit }: ThreadProps & { root: GreetingMessage }) {
-  const { recent, moderation } = useGreetings();
+  const { recent, moderation, postingEnabled } = useGreetings();
+  const canReply = editorial || admin || postingEnabled;
   const [expanded, setExpanded] = useState(false);
   const [target, setTarget] = useState<GreetingMessage>();
   const [items, setItems] = useState<GreetingMessage[]>([]);
@@ -328,7 +334,7 @@ function Branch({ root, editorial, admin, circuit }: ThreadProps & { root: Greet
   const visibleOlder = loadedRevision === moderation ? older : null;
   const replies = saidHere && !visibleItems.some(item => item.id === saidHere.id) ? [...visibleItems, saidHere] : visibleItems;
   return <div className="wall-thread">
-    <Message item={root} circuit={circuit} onReply={() => replyTo(root)} expanded={expanded} toggle={() => {
+    <Message item={root} circuit={circuit} onReply={canReply ? () => replyTo(root) : undefined} expanded={expanded} toggle={() => {
       setExpanded(!expanded);
       if (expanded) setTarget(undefined);
     }} />
@@ -336,8 +342,8 @@ function Branch({ root, editorial, admin, circuit }: ThreadProps & { root: Greet
       {visibleOlder && <button className="wall-more" type="button" onClick={() => { setLoading(true); void load(visibleOlder); }} disabled={loading}>Более ранние ответы</button>}
       {error && <button className="wall-more" type="button" onClick={() => void load()}>Загрузить ответы ещё раз</button>}
       {loading && !replies.length && root.replyCount > 0 && <span className="wall-loading" role="status">Загружаем ответы…</span>}
-      {replies.map(item => <Message item={item} circuit={circuit} key={item.id} onReply={() => replyTo(item)} />)}
-      {target && <Composer key={target.id} target={target} cancel={() => {
+      {replies.map(item => <Message item={item} circuit={circuit} key={item.id} onReply={canReply ? () => replyTo(item) : undefined} />)}
+      {canReply && target && <Composer key={target.id} target={target} cancel={() => {
         setTarget(undefined);
         if (!root.replyCount) setExpanded(false);
       }} editorial={editorial} admin={admin} circuit={circuit}
@@ -348,7 +354,7 @@ function Branch({ root, editorial, admin, circuit }: ThreadProps & { root: Greet
 }
 
 function MessageList({ editorial, admin, circuit }: ThreadProps) {
-  const { messages, older, moreRoots, refresh, loadState } = useGreetings();
+  const { messages, older, moreRoots, refresh, loadState, postingEnabled } = useGreetings();
   const list = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(false);
   const [historyError, setHistoryError] = useState(false);
@@ -364,7 +370,7 @@ function MessageList({ editorial, admin, circuit }: ThreadProps) {
   return <div className="chat-list wall-list" ref={list} aria-label="Сообщения чата" tabIndex={0}>
     {loadState === 'error' && <button type="button" className="wall-more" onClick={() => void refresh()}>Обновить чат</button>}
     {!messages.length && loadState !== 'error' && <div className="wall-empty"><Icon name="chat" size={26} />
-      <p>{loadState === 'ready' ? 'Здесь появятся сообщения' : 'Загружаем чат…'}</p></div>}
+      <p>{loadState === 'ready' ? (postingEnabled || admin || editorial ? 'Здесь появятся сообщения' : 'Сообщений нет') : 'Загружаем чат…'}</p></div>}
     {[...messages].reverse().map(item => <Branch key={item.id} root={item} editorial={editorial} admin={admin} circuit={circuit} />)}
     {older && <button type="button" className="wall-more" disabled={loading} onClick={() => void earlier()}>
       {loading ? 'Загружаем…' : 'Более ранние сообщения'}
@@ -374,19 +380,21 @@ function MessageList({ editorial, admin, circuit }: ThreadProps) {
 }
 
 export function WallChat({ editorial = false, admin = false, circuit = false, title, footer }: ThreadProps & { title?: string; footer?: ReactNode }) {
-  const { open, reopen } = useGreetings();
+  const { open, reopen, choose, postingEnabled } = useGreetings();
   const panel = useRef<HTMLDivElement>(null);
   const air = useOptionalOnAir();
-  const { choose } = useGreetings();
+  const canPost = admin || editorial || postingEnabled;
+  const showChat = open || !canPost;
   function pick(event: MouseEvent<HTMLDivElement>) {
     const point = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-parcel]') : null;
     if (point?.dataset.parcel) choose(point.dataset.parcel);
   }
   const chat = <div ref={panel} id={admin ? undefined : circuit ? 'circuit-wall' : 'greeting-panel'}
     className={'chat-panel wall-panel' + (circuit ? ' circuit-panel' : !admin ? ' greeting-composer' : '')}
-    inert={!admin && !circuit && !open}>
+    inert={!admin && !circuit && !showChat}>
     {title && <div className="circuit-chat-title"><h2 id={circuit ? 'circuit-chat-title' : undefined}>{title}</h2></div>}
-    <Composer editorial={editorial} admin={admin} circuit={circuit} panel={circuit || admin ? undefined : panel} />
+    {canPost ? <Composer editorial={editorial} admin={admin} circuit={circuit} panel={circuit || admin ? undefined : panel} />
+      : <p className="wall-notice" role="status">Чат закрыт для новых сообщений.</p>}
     {circuit && <h3 className="wall-feed-title">Чат эфира</h3>}
     <MessageList editorial={editorial} admin={admin} circuit={circuit} />
     {footer && <div className="circuit-panel-footer">{footer}</div>}
@@ -404,9 +412,9 @@ export function WallChat({ editorial = false, admin = false, circuit = false, ti
     </div>
     {chat}
   </div>;
-  return <div className="greeting-dock" data-open={open}>
+  return <div className="greeting-dock" data-open={showChat}>
     {chat}
-    {!open && <div className="wall-packed" role="status"><Icon name="parcel" size={21} />
+    {!showChat && <div className="wall-packed" role="status"><Icon name="parcel" size={21} />
       <span>Привет отправлен</span><button type="button" onClick={reopen}>Передать ещё</button>
     </div>}
   </div>;

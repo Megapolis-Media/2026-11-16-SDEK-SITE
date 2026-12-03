@@ -65,6 +65,10 @@ export async function visitor(request: Request, client: string, name: string) {
   return { id, fingerprint, editorial, name: editorial ? editorName : (nickname && !reserved.test(nickname) ? nickname : 'Гость ' + id.slice(0, 5).toUpperCase()) };
 }
 
+export function chatPostingEnabled() {
+  return env.CDEK_PUBLIC_CHAT_POSTING === '1';
+}
+
 export function mediaType(request: Request) {
   return request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() ?? '';
 }

@@ -37,6 +37,8 @@ function useGreetingController(eager: boolean) {
   const [selected, setSelected] = useState<string | null>(null);
   const [recent, setRecent] = useState<GreetingMessage>();
   const [moderation, setModeration] = useState(0);
+  const [photoUploadsEnabled, setPhotoUploadsEnabled] = useState(false);
+  const [postingEnabled, setPostingEnabled] = useState(false);
   const extended = useRef(false);
   const moderationRevision = useRef(0);
   const latestRootPage = useRef('');
@@ -56,9 +58,11 @@ function useGreetingController(eager: boolean) {
     try {
       const response = await fetch('/api/chat', { cache: 'no-store', signal });
       if (!response.ok) throw new Error('Chat feed unavailable');
-      const result: ChatFeed = await response.json();
+      const result: ChatFeed & { postingEnabled?: boolean; photoUploadsEnabled?: boolean } = await response.json();
       if (signal?.aborted || posting.current || before !== revision.current) return;
       const { traffic } = result;
+      setPhotoUploadsEnabled(result.photoUploadsEnabled === true);
+      setPostingEnabled(result.postingEnabled === true);
       const moderated = result.moderation !== moderationRevision.current;
       if (moderated) {
         moderationRevision.current = result.moderation;
@@ -162,7 +166,7 @@ function useGreetingController(eager: boolean) {
   }, [choose, refresh]);
 
   return { messages, older, moreRoots, refresh, loadState, open, selected, recent, moderation, enterLap, reopen, choose,
-    beginSend, finishSend, feed, chosen, departures };
+    beginSend, finishSend, feed, chosen, departures, postingEnabled, photoUploadsEnabled };
 }
 
 const GreetingContext = createContext<ReturnType<typeof useGreetingController> | null>(null);

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { database } from '../server/storage.mjs';
+import { createLocalBucket, database } from '../server/storage.mjs';
 
 mkdirSync('work', { recursive: true });
 assert.ok(existsSync('dist/standalone/server.js'), 'Run npm run build:server before the HTTP test');
@@ -38,7 +38,7 @@ const env = { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: S
   CDEK_ADMIN_PASSWORD_HASH: 'scrypt$' + salt.toString('hex') + '$' + scryptSync(password, salt, 32,
     { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }).toString('hex') };
 for (const key of ['CDEK_SUPPORT_EMAIL_FROM', 'CDEK_SUPPORT_RESEND_KEY', 'CDEK_SUPPORT_HELPDESK_URL',
-  'CDEK_SUPPORT_HELPDESK_TOKEN', 'CDEK_SUPPORT_API_TOKEN']) delete env[key];
+  'CDEK_SUPPORT_HELPDESK_TOKEN', 'CDEK_SUPPORT_API_TOKEN', 'CDEK_CHAT_PHOTOS_ENABLED', 'CDEK_PUBLIC_CHAT_POSTING']) delete env[key];
 execFileSync(process.execPath, ['scripts/server.mjs', 'migrate'], { cwd: runtime, env, windowsHide: true, stdio: 'pipe' });
 const server = spawn(process.execPath, ['server.js'],
   { cwd: runtime, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -91,35 +91,43 @@ try {
   check((await json('/api/admin/settings', {}, { method: 'PUT', headers: { cookie } })).status, 400, 'settings validation');
   check((await json('/api/admin/settings', {}, { method: 'PUT', headers: { cookie, origin: 'https://unrelated.test' } })).status, 403, 'cross-origin write');
   const message = { id: randomUUID(), client: randomUUID(), body: 'HTTP smoke test' };
-  check((await json('/api/chat', message)).status, 201, 'new chat message');
-  check((await json('/api/chat', message)).status, 200, 'chat retry');
+  const closed = await json('/api/chat', message);
+  check(closed.status, 403, 'new visitor messages are blocked');
+  assert.match((await closed.json()).error, /Чат закрыт для новых сообщений/); checks++;
+  check((await json('/api/chat', message, { headers: { cookie } })).status, 201, 'editorial chat message');
+  check((await json('/api/chat', message, { headers: { cookie } })).status, 200, 'editorial chat retry');
+  check((await (await request('/api/chat')).json()).postingEnabled, false, 'public feed remains available in read-only mode');
   const imageId = randomUUID();
   const imageClient = randomUUID();
   const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLc8AAAAASUVORK5CYII=', 'base64');
   const form = new FormData();
   form.set('id', imageId); form.set('client', imageClient); form.set('body', 'HTTP image');
   form.set('image', new File([picture], 'image.png', { type: 'image/png' }));
-  const uploaded = await request('/api/chat', { method: 'POST', body: form });
-  check(uploaded.status, 201, 'image upload');
-  check((await uploaded.json()).photoAllowance.remaining, 2, 'remaining photo allowance');
+  check((await request('/api/chat', { method: 'POST', body: form })).status, 403, 'visitor photo is blocked');
+  const uploaded = await request('/api/chat', { method: 'POST', body: form, headers: { cookie } });
+  check(uploaded.status, 403, 'new image upload is disabled by default');
+  assert.match((await uploaded.json()).error, /Загрузка фотографий закрыта/); checks++;
   const remaining = await request('/api/chat/photo-limit?client=' + imageClient);
   check(remaining.status, 200, 'photo allowance route');
-  check((await remaining.json()).remaining, 2, 'photo allowance after reload');
+  check((await remaining.json()).remaining, 0, 'allowance with uploads disabled');
   check((await request('/api/chat/photo-limit?client=invalid')).status, 400, 'invalid photo client');
-  check((await request('/api/chat', { method: 'POST', body: form })).status, 200, 'photo retry');
-  check((await (await request('/api/chat/photo-limit?client=' + imageClient)).json()).remaining, 2, 'photo retry does not consume allowance');
+
+  const text = new FormData();
+  text.set('id', randomUUID()); text.set('client', randomUUID()); text.set('body', 'Legacy text-only form');
+  check((await request('/api/chat', { method: 'POST', body: text })).status, 403, 'legacy visitor text-only form is blocked');
+
+  // A pre-existing photo is a fixture so the host machine's free space
+  // does not change the result of this compatibility check.
+  const key = 'chat/' + imageId + '/legacy';
+  await createLocalBucket({ minimumFreeBytes: 0 }).put(key, picture, { httpMetadata: { contentType: 'image/png' } });
+  database().prepare(`INSERT INTO chat_message
+    (id, client_key, body, created_at, author_key, author_name, editorial, image_key, image_type, image_width, image_height)
+    VALUES (?, ?, 'Historical photo', ?, ?, 'Test guest', 0, ?, 'image/png', 1, 1)`)
+    .run(imageId, imageClient, Date.now(), 'legacy-' + imageClient, key);
   const image = await request('/api/chat/image/' + imageId);
-  check(image.status, 200, 'image read');
+  check(image.status, 200, 'existing image remains readable');
   assert.deepEqual(Buffer.from(await image.arrayBuffer()), picture); checks++;
   check((await request('/api/chat/image/' + imageId, { headers: { 'if-none-match': image.headers.get('etag') } })).status, 304, 'image cache');
-  const storageBytes = database().prepare('SELECT bytes FROM local_upload_usage WHERE id = 1').get().bytes;
-  database().prepare('UPDATE local_upload_usage SET bytes = ? WHERE id = 1').run(20 * 1024 ** 3);
-  try {
-    form.set('id', randomUUID()); form.set('client', randomUUID());
-    check((await request('/api/chat', { method: 'POST', body: form })).status, 507, 'full photo storage');
-    check((await json('/api/chat', { id: randomUUID(), client: randomUUID(), body: 'Text with full photo storage' })).status, 201, 'text with full photo storage');
-    check((await request('/api/chat/image/' + imageId)).status, 200, 'existing photo with full storage');
-  } finally { database().prepare('UPDATE local_upload_usage SET bytes = ? WHERE id = 1').run(storageBytes); }
   check((await json('/api/track-requests', { id: randomUUID(), client: randomUUID(), title: 'Test song' })).status, 403, 'closed tracks');
   const ticket = { id: randomUUID(), email: 'listener@example.com', description: 'HTTP support test' };
   check((await json('/api/support/tickets', ticket)).status, 201, 'new ticket');
@@ -150,7 +158,7 @@ try {
   const proxySession = { ...proxyHeaders, cookie: proxyCookie };
   check((await request('/api/admin/report', { headers: proxySession })).status, 200, 'HTTPS proxy session');
   check((await json('/api/admin/settings', {}, { method: 'PUT', headers: proxySession })).status, 400, 'HTTPS proxy same-origin validation');
-  check((await json('/api/chat', { id: randomUUID(), client: randomUUID(), body: 'Proxied request' }, { headers: proxyHeaders })).status, 201, 'HTTPS proxy public form');
+  check((await json('/api/chat', { id: randomUUID(), client: randomUUID(), body: 'Proxied request' }, { headers: proxyHeaders })).status, 403, 'HTTPS proxy blocks visitor posting');
   check((await json('/api/admin/settings', {}, { method: 'PUT', headers: { ...proxySession, origin: 'https://unrelated.test' } })).status, 403, 'HTTPS proxy cross-origin rejection');
   check((await json('/api/chat', {}, { headers: { ...proxyHeaders, origin: 'https://unrelated.test', 'x-forwarded-host': 'unrelated.test' } })).status, 403, 'Untrusted forwarded host');
   check((await request('/api/admin/session', { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },

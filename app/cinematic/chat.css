@@ -38,6 +38,7 @@
   border: 0; border-bottom: 1px solid var(--wall-line); background: transparent;
 }
 .wall-compose-row { display: grid; grid-template-columns: 40px minmax(0,1fr) 41px; align-items: end; gap: 6px; }
+.wall-compose-row[data-photo-uploads="false"] { grid-template-columns: minmax(0,1fr) 41px; }
 .wall-panel .wall-compose textarea,
 .wall-panel .wall-name input {
   display: block; min-height: 40px; margin: 0; padding: 9px 10px; border: 1px solid var(--wall-border); border-radius: 9px;
@@ -136,6 +137,7 @@
 .wall-panel .wall-compose-simple { padding: 16px; gap: 12px; }
 .wall-panel .wall-compose-simple .wall-compose-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .wall-compose-simple .wall-compose-row > :is(label, textarea) { grid-column: 1 / -1; }
+.wall-compose-simple .wall-compose-row[data-photo-uploads="false"] > .wall-send { grid-column: 1 / -1; }
 .wall-message-label { color: var(--wall-text); font-size: 12px; }
 .wall-panel .wall-compose-simple .wall-name input { min-height: 42px; padding: 9px 11px; }
 .wall-panel .wall-compose-simple textarea { min-height: 82px; padding: 10px 11px; }
