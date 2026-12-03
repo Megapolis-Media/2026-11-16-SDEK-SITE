@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { maxImageBytes, messageLimit, uuid } from '../../chat-types';
-import { chatModerationRevision, cleanText, hash, inspectImage, listMessages, mediaType, messageById, presentMessage, readBytes, visitor } from '../../server/chat';
-import { json, publicEdition, readStudio, sameOrigin } from '../../server/studio';
+import { chatModerationRevision, chatPostingEnabled, cleanText, hash, inspectImage, listMessages, mediaType, messageById, presentMessage, readBytes, visitor } from '../../server/chat';
+import { isEditor, json, publicEdition, readStudio, sameOrigin } from '../../server/studio';
 import { withApiErrors } from '../../server/api-errors';
 import { chatPhotosEnabled, photoAllowance, photoDailyError, photoUploadsClosed } from '../../server/photo-limits';
 
@@ -28,13 +28,15 @@ async function readChat(request: Request) {
     listMessages('m.thread_id IS NULL' + cursor, args, 30, true),
     before ? null : listMessages('1 = 1', [], 80, false),
   ]);
-  return json({ ...result, traffic: traffic?.messages ?? [], moderation, photoUploadsEnabled: chatPhotosEnabled() });
+  return json({ ...result, traffic: traffic?.messages ?? [], moderation,
+    postingEnabled: chatPostingEnabled(), photoUploadsEnabled: chatPhotosEnabled() });
 }
 
 async function postChat(request: Request) {
   const { DB: db, BUCKET: bucket } = env;
   if (!db) return json({ error: 'Чат временно недоступен' }, 503);
   if (!sameOrigin(request)) return json({}, 403);
+  if (!chatPostingEnabled() && !await isEditor()) return json({ error: 'Чат закрыт для новых сообщений.' }, 403);
   const type = request.headers.get('content-type') ?? '';
   const multipart = mediaType(request) === 'multipart/form-data';
   if (!multipart && mediaType(request) !== 'application/json') return json({}, 415);

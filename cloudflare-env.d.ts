@@ -4,6 +4,7 @@ declare namespace Cloudflare {
     BUCKET?: R2Bucket;
     CDEK_EDITOR_EMAILS?: string;
     CDEK_CHAT_PHOTOS_ENABLED?: string;
+    CDEK_PUBLIC_CHAT_POSTING?: string;
     CDEK_ADMIN_PASSWORD_HASH?: string;
     CDEK_SUPPORT_API_TOKEN?: string;
     CDEK_SUPPORT_HELPDESK_URL?: string;

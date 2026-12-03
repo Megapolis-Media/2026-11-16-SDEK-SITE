@@ -38,7 +38,7 @@ const env = { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: S
   CDEK_ADMIN_PASSWORD_HASH: 'scrypt$' + salt.toString('hex') + '$' + scryptSync(password, salt, 32,
     { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }).toString('hex') };
 for (const key of ['CDEK_SUPPORT_EMAIL_FROM', 'CDEK_SUPPORT_RESEND_KEY', 'CDEK_SUPPORT_HELPDESK_URL',
-  'CDEK_SUPPORT_HELPDESK_TOKEN', 'CDEK_SUPPORT_API_TOKEN', 'CDEK_CHAT_PHOTOS_ENABLED']) delete env[key];
+  'CDEK_SUPPORT_HELPDESK_TOKEN', 'CDEK_SUPPORT_API_TOKEN', 'CDEK_CHAT_PHOTOS_ENABLED', 'CDEK_PUBLIC_CHAT_POSTING']) delete env[key];
 execFileSync(process.execPath, ['scripts/server.mjs', 'migrate'], { cwd: runtime, env, windowsHide: true, stdio: 'pipe' });
 const server = spawn(process.execPath, ['server.js'],
   { cwd: runtime, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -91,15 +91,20 @@ try {
   check((await json('/api/admin/settings', {}, { method: 'PUT', headers: { cookie } })).status, 400, 'settings validation');
   check((await json('/api/admin/settings', {}, { method: 'PUT', headers: { cookie, origin: 'https://unrelated.test' } })).status, 403, 'cross-origin write');
   const message = { id: randomUUID(), client: randomUUID(), body: 'HTTP smoke test' };
-  check((await json('/api/chat', message)).status, 201, 'new chat message');
-  check((await json('/api/chat', message)).status, 200, 'chat retry');
+  const closed = await json('/api/chat', message);
+  check(closed.status, 403, 'new visitor messages are blocked');
+  assert.match((await closed.json()).error, /Чат закрыт для новых сообщений/); checks++;
+  check((await json('/api/chat', message, { headers: { cookie } })).status, 201, 'editorial chat message');
+  check((await json('/api/chat', message, { headers: { cookie } })).status, 200, 'editorial chat retry');
+  check((await (await request('/api/chat')).json()).postingEnabled, false, 'public feed remains available in read-only mode');
   const imageId = randomUUID();
   const imageClient = randomUUID();
   const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLc8AAAAASUVORK5CYII=', 'base64');
   const form = new FormData();
   form.set('id', imageId); form.set('client', imageClient); form.set('body', 'HTTP image');
   form.set('image', new File([picture], 'image.png', { type: 'image/png' }));
-  const uploaded = await request('/api/chat', { method: 'POST', body: form });
+  check((await request('/api/chat', { method: 'POST', body: form })).status, 403, 'visitor photo is blocked');
+  const uploaded = await request('/api/chat', { method: 'POST', body: form, headers: { cookie } });
   check(uploaded.status, 403, 'new image upload is disabled by default');
   assert.match((await uploaded.json()).error, /Загрузка фотографий закрыта/); checks++;
   const remaining = await request('/api/chat/photo-limit?client=' + imageClient);
@@ -109,7 +114,7 @@ try {
 
   const text = new FormData();
   text.set('id', randomUUID()); text.set('client', randomUUID()); text.set('body', 'Legacy text-only form');
-  check((await request('/api/chat', { method: 'POST', body: text })).status, 201, 'legacy text-only multipart form');
+  check((await request('/api/chat', { method: 'POST', body: text })).status, 403, 'legacy visitor text-only form is blocked');
 
   // A pre-existing photo is a fixture so the host machine's free space
   // does not change the result of this compatibility check.
@@ -153,7 +158,7 @@ try {
   const proxySession = { ...proxyHeaders, cookie: proxyCookie };
   check((await request('/api/admin/report', { headers: proxySession })).status, 200, 'HTTPS proxy session');
   check((await json('/api/admin/settings', {}, { method: 'PUT', headers: proxySession })).status, 400, 'HTTPS proxy same-origin validation');
-  check((await json('/api/chat', { id: randomUUID(), client: randomUUID(), body: 'Proxied request' }, { headers: proxyHeaders })).status, 201, 'HTTPS proxy public form');
+  check((await json('/api/chat', { id: randomUUID(), client: randomUUID(), body: 'Proxied request' }, { headers: proxyHeaders })).status, 403, 'HTTPS proxy blocks visitor posting');
   check((await json('/api/admin/settings', {}, { method: 'PUT', headers: { ...proxySession, origin: 'https://unrelated.test' } })).status, 403, 'HTTPS proxy cross-origin rejection');
   check((await json('/api/chat', {}, { headers: { ...proxyHeaders, origin: 'https://unrelated.test', 'x-forwarded-host': 'unrelated.test' } })).status, 403, 'Untrusted forwarded host');
   check((await request('/api/admin/session', { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
