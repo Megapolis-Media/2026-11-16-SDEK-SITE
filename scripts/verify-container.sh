@@ -36,7 +36,9 @@ post() {
     --header 'X-Forwarded-Proto: https' --header 'Origin: https://cdek-fm.test' \
     --header 'Content-Type: application/json' --data "$body" "http://$address/api/chat"
 }
-[[ $(post) == 201 ]] || { echo 'Chat write failed in the hardened container' >&2; exit 1; }
-[[ $(post) == 200 ]] || { echo 'Chat retry was not idempotent' >&2; exit 1; }
+[[ $(post) == 403 ]] || { echo 'Visitor chat write was not blocked in the hardened container' >&2; exit 1; }
+feed=$(curl --fail --silent --show-error --max-time 10 "http://$address/api/chat")
+grep -Fq '"postingEnabled":false' <<< "$feed" || { echo 'Public chat is not read-only' >&2; exit 1; }
+grep -Fq '"messages":' <<< "$feed" || { echo 'Public chat history is unavailable' >&2; exit 1; }
 docker exec "$name" node -e 'const fs=require("node:fs"); for (const [p,m] of [["/data",0o700],["/data/cdek.sqlite",0o600]]) if ((fs.statSync(p).mode&0o777)!==m) throw Error("Unsafe mode: "+p); if (process.getuid()!==1000) throw Error("Unexpected runtime user");'
-echo 'Hardened Linux container verified: isolated database, migrations, HTTP, proxy, idempotency, UID and private file permissions.'
+echo 'Hardened Linux container verified: isolated database, migrations, HTTP, proxy, read-only chat, UID and private file permissions.'
