@@ -80,7 +80,7 @@ function Composer({ editorial = false, admin = false, circuit = false, panel, ta
   editorial?: boolean; admin?: boolean; circuit?: boolean; panel?: RefObject<HTMLDivElement | null>;
   target?: GreetingMessage; cancel?: () => void; sent?: () => void;
 }) {
-  const { beginSend, finishSend } = useGreetings();
+  const { beginSend, finishSend, photoUploadsEnabled } = useGreetings();
   const air = useOptionalOnAir();
   const input = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -149,6 +149,11 @@ function Composer({ editorial = false, admin = false, circuit = false, panel, ta
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (picture && !photoUploadsEnabled) {
+      resetPhoto(null);
+      setNotice('Загрузка фотографий закрыта. Можно отправить текстовое сообщение.');
+      return;
+    }
     if (packing || busy || preparing || (!body.trim() && !picture) || !beginSend()) return;
     const form = event.currentTarget;
     const wasFocused = form.contains(document.activeElement);
@@ -212,8 +217,8 @@ function Composer({ editorial = false, admin = false, circuit = false, panel, ta
       <img src={preview} alt="Прикреплённая картинка" />
       <button type="button" onClick={() => { resetPhoto(null); attempt.current = ''; }} disabled={blocked}>Убрать картинку</button>
     </div>}
-    <div className="wall-compose-row">
-      {!simple && attachment}
+    <div className="wall-compose-row" data-photo-uploads={photoUploadsEnabled}>
+      {!simple && photoUploadsEnabled && attachment}
       {simple && <label className="wall-message-label" htmlFor={messageId}>{target ? 'Ответ' : 'Сообщение'}</label>}
       <textarea id={messageId} ref={input} rows={simple ? 3 : 2} maxLength={messageLimit} aria-label={simple ? undefined : target ? 'Текст ответа' : 'Текст сообщения'}
         aria-describedby={target ? replyId : undefined} placeholder={target ? 'Напишите ответ' : 'Напишите сообщение'}
@@ -224,7 +229,7 @@ function Composer({ editorial = false, admin = false, circuit = false, panel, ta
             event.currentTarget.form?.requestSubmit();
           }
         }} />
-      {simple && attachment}
+      {simple && photoUploadsEnabled && attachment}
       <button type="submit" className="wall-send" aria-label={target ? 'Отправить ответ' : 'Отправить сообщение'}
         disabled={blocked || (!body.trim() && !picture)}>
         {busy ? <span className="spinner" /> : <Icon name="send" size={19} />}

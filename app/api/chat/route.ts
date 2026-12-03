@@ -3,7 +3,7 @@ import { maxImageBytes, messageLimit, uuid } from '../../chat-types';
 import { chatModerationRevision, cleanText, hash, inspectImage, listMessages, mediaType, messageById, presentMessage, readBytes, visitor } from '../../server/chat';
 import { json, publicEdition, readStudio, sameOrigin } from '../../server/studio';
 import { withApiErrors } from '../../server/api-errors';
-import { photoAllowance, photoDailyError } from '../../server/photo-limits';
+import { chatPhotosEnabled, photoAllowance, photoDailyError, photoUploadsClosed } from '../../server/photo-limits';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +28,7 @@ async function readChat(request: Request) {
     listMessages('m.thread_id IS NULL' + cursor, args, 30, true),
     before ? null : listMessages('1 = 1', [], 80, false),
   ]);
-  return json({ ...result, traffic: traffic?.messages ?? [], moderation });
+  return json({ ...result, traffic: traffic?.messages ?? [], moderation, photoUploadsEnabled: chatPhotosEnabled() });
 }
 
 async function postChat(request: Request) {
@@ -38,19 +38,25 @@ async function postChat(request: Request) {
   const type = request.headers.get('content-type') ?? '';
   const multipart = mediaType(request) === 'multipart/form-data';
   if (!multipart && mediaType(request) !== 'application/json') return json({}, 415);
+  const photosEnabled = chatPhotosEnabled();
+  const bodyLimit = multipart ? (photosEnabled ? maxImageBytes + 8192 : 8192) : 4096;
   let data: Record<string, unknown>;
   let file: File | null = null;
   try {
-    const bytes = await readBytes(request, multipart ? maxImageBytes + 8192 : 4096);
+    const bytes = await readBytes(request, bodyLimit);
     if (multipart) {
       const form = await new Response(bytes, { headers: { 'content-type': type } }).formData();
+      if (!photosEnabled && Array.from(form.values()).some(value => value instanceof File))
+        return json({ error: photoUploadsClosed }, 403);
       data = Object.fromEntries(form.entries());
       if (data.image instanceof File && data.image.size) file = data.image;
     } else {
       data = JSON.parse(new TextDecoder().decode(bytes));
     }
   } catch (error) {
-    return error instanceof RangeError ? json({ error: multipart ? 'Картинка слишком большая' : 'Сообщение слишком длинное' }, 413) : json({}, 400);
+    if (!(error instanceof RangeError)) return json({}, 400);
+    if (multipart && !photosEnabled) return json({ error: photoUploadsClosed }, 403);
+    return json({ error: multipart ? 'Картинка слишком большая' : 'Сообщение слишком длинное' }, 413);
   }
   if (!data || typeof data.id !== 'string' || !uuid.test(data.id) ||
     typeof data.client !== 'string' || !uuid.test(data.client)) return json({}, 400);
@@ -59,7 +65,7 @@ async function postChat(request: Request) {
   const id = data.id;
   const body = cleanText(data.body ?? '', messageLimit);
   const name = cleanText(data.authorName ?? '', 40);
-  if (body === null || name === null || (!body && !file)) return json({ error: 'Добавьте сообщение или картинку' }, 400);
+  if (body === null || name === null || (!body && !file)) return json({ error: photosEnabled ? 'Добавьте сообщение или картинку' : 'Добавьте сообщение' }, 400);
   const author = await visitor(request, data.client, name);
   const { edition } = publicEdition(await readStudio());
   if (!author.editorial && !edition.blocks.chat.visible && !edition.blocks['circuit-chat'].visible)

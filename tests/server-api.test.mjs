@@ -50,6 +50,7 @@ before(() => {
 });
 beforeEach(async () => {
   env.BUCKET = localBucket;
+  env.CDEK_CHAT_PHOTOS_ENABLED = '1';
   for (const key of ['CDEK_SUPPORT_EMAIL_FROM', 'CDEK_SUPPORT_RESEND_KEY', 'CDEK_SUPPORT_HELPDESK_URL', 'CDEK_SUPPORT_HELPDESK_TOKEN']) delete env[key];
   for (const name of ['support_delivery', 'support_ticket', 'support_settings', 'chat_message', 'chat_photo_daily',
     'chat_moderation', 'track_request', 'studio_session', 'studio_login_attempt', 'site_studio']) database().exec('DELETE FROM ' + name);
@@ -69,6 +70,25 @@ function uploadPhoto(client, id = randomUUID()) {
   return withRequest(new Request('https://cdek-fm.test/api/chat', { method: 'POST', body: form,
     headers: { origin: 'https://cdek-fm.test', 'cf-connecting-ip': '192.0.2.20' } }), chat.POST);
 }
+
+test('default chat accepts text-only multipart and blocks all new file attachments', async () => {
+  delete env.CDEK_CHAT_PHOTOS_ENABLED;
+  const client = randomUUID();
+  const refused = await uploadPhoto(client);
+  assert.equal(refused.status, 403);
+  assert.match((await refused.json()).error, /Загрузка фотографий закрыта/);
+  const form = new FormData();
+  form.set('id', randomUUID()); form.set('client', client); form.set('body', 'Text without a file');
+  const submit = () => withRequest(new Request('https://cdek-fm.test/api/chat', { method: 'POST', body: form,
+    headers: { origin: 'https://cdek-fm.test', 'cf-connecting-ip': '192.0.2.20' } }), chat.POST);
+  assert.equal((await submit()).status, 201);
+  form.set('id', randomUUID());
+  form.set('other', new File([new Uint8Array(9000)], 'upload.bin'));
+  assert.equal((await submit()).status, 403);
+  assert.equal(database().prepare('SELECT COUNT(*) AS count FROM chat_message').get().count, 1);
+  assert.equal((await (await call(photoLimit.GET, '/api/chat/photo-limit?client=' + client)).json()).remaining, 0);
+  assert.equal((await (await call(chat.GET, '/api/chat')).json()).photoUploadsEnabled, false);
+});
 
 test('three daily photos are enforced across deletion and retries, while text remains available', async () => {
   const client = randomUUID();
