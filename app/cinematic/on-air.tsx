@@ -7,7 +7,6 @@ import { Icon } from './icons';
 import { GreetingLink } from './greetings';
 import { useRadio } from './use-radio';
 import { metric } from './metrika';
-import { SupportButton } from './support-dialog';
 import { useMotionPreference } from './motion-preference';
 
 type Mode = 'idle' | 'radio' | 'facecast' | 'archive';
@@ -192,7 +191,7 @@ const radioMessages = {
   error: 'Радио недоступно. Нажмите Play для повтора.',
 } as const;
 
-export function AirDock({ chatTarget, onOpenSupport }: { chatTarget?: 'chat' | 'circuit-chat'; onOpenSupport: () => void }) {
+export function AirDock({ chatTarget }: { chatTarget?: 'chat' | 'circuit-chat' }) {
   const { radio, mode, radioEnabled, tvEnabled, startRadio, stopRadio, openFacecast, closeFacecast,
     motionReady, motionPaused, setMotionPaused } = useOnAir();
   const isFacecast = tvEnabled && mode === 'facecast';
@@ -216,7 +215,6 @@ export function AirDock({ chatTarget, onOpenSupport }: { chatTarget?: 'chat' | '
         <Icon name={isFacecast ? 'close' : 'video'} size={19} />
         <span>{!tvEnabled ? 'Эфир выключен' : isFacecast ? 'Закрыть эфир' : 'Смотреть эфир'}</span>
       </button>
-      <SupportButton compact onClick={onOpenSupport} />
     </div>
     <div className="air-tools">
       <ParcelMeter />

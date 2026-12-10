@@ -19,7 +19,7 @@ const messageSchema = z.object({ id: z.number().int().positive(), body: z.string
 const messagesSchema = z.object({ ticket: ticketSchema, messages: z.array(messageSchema).max(100),
   nextCursor: z.number().int().nonnegative(), hasMore: z.boolean() });
 const uuid = z.string().uuid();
-const text = z.string().trim().min(1).max(4000);
+const text = z.string().trim().min(1).max(12_000);
 
 class BridgeError extends Error {
   constructor(public status: number, message: string, public code = '') { super(message); }
@@ -167,7 +167,7 @@ export async function handleBridge(request: Request, path: string[]) {
       await limit('ip:' + (request.headers.get('cf-connecting-ip') || 'unknown'), 30);
     let body: unknown;
     if (!get) {
-      const input = await readSupportBody(request);
+      const input = await readSupportBody(request, 96 * 1024);
       if ('error' in input) return input.error;
       body = input.body;
     }
@@ -202,12 +202,14 @@ export async function handleBridge(request: Request, path: string[]) {
       const params = new URL(request.url).searchParams;
       const before = params.get('before');
       if (before !== null && !/^[1-9]\d{0,14}$/.test(before)) return json({}, 400);
+      const pageSize = params.get('limit') ?? '30';
+      if (!/^(?:[1-9]\d?|100)$/.test(pageSize)) return json({}, 400);
       const result = received(z.object({ tickets: z.array(ticketSchema).max(100), hasMore: z.boolean(), nextCursor: z.number().int().positive().nullable() }),
-        await upstream('/tickets?limit=30' + (before ? '&before=' + before : ''), 'GET', undefined, token));
+        await upstream('/tickets?limit=' + pageSize + (before ? '&before=' + before : ''), 'GET', undefined, token));
       return json(result);
     }
     if (action === 'tickets' && !get) {
-      const input = z.object({ subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(12_000), clientRequestId: uuid,
+      const input = z.object({ subject: z.string().trim().min(1).max(240), body: text, clientRequestId: uuid,
         contactEmail: z.string().trim().email().max(254).optional() }).strict().parse(body);
       const result = received(z.object({ ticket: ticketSchema, messages: z.array(messageSchema).max(100) }), await upstream('/tickets', 'POST', input, token));
       return json(result, 201);
@@ -216,14 +218,14 @@ export async function handleBridge(request: Request, path: string[]) {
       if (get) {
         const after = new URL(request.url).searchParams.get('after') ?? '0';
         if (!/^\d{1,15}$/.test(after)) return json({}, 400);
-        return json(received(messagesSchema, await upstream(`/tickets/${id}/messages?after=${after}&limit=100`, 'GET', undefined, token)));
+        return json(received(messagesSchema, await upstream(`/tickets/${id}/messages?after=${after}&limit=20`, 'GET', undefined, token)));
       }
       const input = z.object({ body: text, clientMessageId: uuid }).strict().parse(body);
       const result = received(z.object({ message: messageSchema }), await upstream(`/tickets/${id}/messages`, 'POST', input, token));
       return json(result, 201);
     }
     if (ticketPath && path.length === 3 && path[2] === 'rating' && !get) {
-      const input = z.object({ rating: z.number().int().min(1).max(5), comment: z.string().trim().max(2000).optional() }).strict().parse(body);
+      const input = z.object({ rating: z.number().int().min(1).max(5), comment: z.string().trim().max(4000).optional() }).strict().parse(body);
       await upstream(`/tickets/${id}/rating`, 'POST', input, token);
       return json({ ok: true });
     }

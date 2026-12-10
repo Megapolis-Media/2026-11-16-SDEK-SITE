@@ -180,6 +180,35 @@ test('history retains internal ids and optional dates for guest subject labels',
   assert.equal(page.tickets[1].id, 2);
   assert.equal(page.tickets[1].createdAt, undefined);
 });
+
+test('shared widget accepts full-length Unicode messages and rejects excessive input', async () => {
+  const body = 'Я'.repeat(12_000);
+  const input = { subject: 'Технический вопрос', body, clientRequestId: randomUUID() };
+  assert.equal((await call('tickets', input)).status, 201);
+  assert.equal(requests.find(item => item.url.endsWith('/tickets')).body.body, body);
+  assert.equal((await call('tickets/1/messages', { body, clientMessageId: randomUUID() })).status, 201);
+  assert.equal(requests.at(-1).body.body, body);
+  assert.equal((await call('tickets/1/messages', { body: body + 'Я', clientMessageId: randomUUID() })).status, 400);
+  assert.equal((await call('tickets', { ...input, body: body + 'Я' })).status, 400);
+  assert.equal((await call('tickets', { ...input, body: 'x'.repeat(96 * 1024) })).status, 413);
+});
+
+test('widget ticket pagination and message pages stay bounded', async () => {
+  assert.equal((await call('tickets?before=10&limit=5')).status, 200);
+  assert.match(requests.at(-1).url, /\/tickets\?limit=5&before=10$/);
+  for (const limit of ['0', '101', '-1', '1.5', '20%26origin=evil']) {
+    assert.equal((await call('tickets?limit=' + limit)).status, 400);
+  }
+  assert.equal((await call('tickets/1/messages?after=10')).status, 200);
+  assert.match(requests.at(-1).url, /messages\?after=10&limit=20$/);
+});
+
+test('rating metadata accepts platform limits without accepting an invalid score', async () => {
+  assert.equal((await call('tickets/1/rating', { rating: 5, comment: 'Я'.repeat(4000) })).status, 200);
+  assert.equal(requests.at(-1).body.comment.length, 4000);
+  assert.equal((await call('tickets/1/rating', { rating: 5, comment: 'Я'.repeat(4001) })).status, 400);
+  assert.equal((await call('tickets/1/rating', { rating: 6 })).status, 400);
+});
 test('foreign tickets remain inaccessible and invalid message cursors are rejected', async () => {
   const original = respond;
   respond = (url, options, body) => url.includes('/tickets/2/') ? Response.json({ error: 'Private' }, { status: 404 }) : original(url, options, body);

@@ -594,10 +594,10 @@ html { --dock-space: max(110px, calc(env(safe-area-inset-bottom) + 90px)); scrol
 }
 
 @media (max-width: 930px) {
-  html { --dock-space: max(145px, calc(env(safe-area-inset-bottom) + 131px)); }
+  html { --dock-space: max(219px, calc(env(safe-area-inset-bottom) + 207px)); }
   .air-dock {
     width: min(calc(100% - 46px), 740px);
-    bottom: max(14px, env(safe-area-inset-bottom));
+    bottom: max(88px, calc(env(safe-area-inset-bottom) + 76px));
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-areas: 'identity tools' 'controls controls';
     gap: 8px 12px;
@@ -609,10 +609,10 @@ html { --dock-space: max(110px, calc(env(safe-area-inset-bottom) + 90px)); scrol
   .air-meter-col { width: 4px; }
 }
 @media (max-width: 720px) {
-  html { --dock-space: max(151px, calc(env(safe-area-inset-bottom) + 141px)); }
+  html { --dock-space: max(230px, calc(env(safe-area-inset-bottom) + 217px)); }
   .air-dock {
     width: min(calc(100% - 18px), 640px);
-    bottom: max(9px, env(safe-area-inset-bottom));
+    bottom: max(88px, calc(env(safe-area-inset-bottom) + 76px));
     grid-template-columns: minmax(84px, .75fr) minmax(0, 1.25fr);
     gap: 7px 8px;
     padding: 8px 8px 9px;
