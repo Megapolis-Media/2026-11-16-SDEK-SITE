@@ -164,6 +164,22 @@ test('ticket and message identifiers survive retries and the visitor token stays
   assert.equal((await call('tickets/1/messages', { body: 'Follow-up', clientMessageId: id })).status, 201);
   assert.equal((await call('tickets/1/messages?after=0')).status, 200);
 });
+
+test('history retains internal ids and optional dates for guest subject labels', async () => {
+  const createdAt = '2026-12-10T12:00:00.000Z';
+  const original = respond;
+  respond = (url, options, body) => url.includes('/tickets?') ? Response.json({
+    tickets: [{ ...ticket, subject: 'Технический вопрос', createdAt }, { ...ticket, id: 2, ticketId: 'T-1002', subject: 'Общий вопрос' }],
+    hasMore: false, nextCursor: null,
+  }) : original(url, options, body);
+  const response = await call('tickets');
+  assert.equal(response.status, 200);
+  const page = await response.json();
+  assert.equal(page.tickets[0].createdAt, createdAt);
+  assert.equal(page.tickets[0].id, 1);
+  assert.equal(page.tickets[1].id, 2);
+  assert.equal(page.tickets[1].createdAt, undefined);
+});
 test('foreign tickets remain inaccessible and invalid message cursors are rejected', async () => {
   const original = respond;
   respond = (url, options, body) => url.includes('/tickets/2/') ? Response.json({ error: 'Private' }, { status: 404 }) : original(url, options, body);

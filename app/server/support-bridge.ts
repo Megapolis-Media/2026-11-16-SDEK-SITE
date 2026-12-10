@@ -13,7 +13,7 @@ const shortCode = z.string().trim().toUpperCase().regex(/^[A-HJ-NP-Z2-9]{4}$/);
 const recoverySchema = z.object({ recoveryCode: shortCode, expiresAt: z.iso.datetime() });
 const visitorSchema = z.object({ id: z.number().int().positive(), kind: z.literal('guest'), name: z.string(), email: visitorEmail.nullable().optional() });
 const sessionSchema = z.object({ visitorToken: secret, visitor: visitorSchema });
-const ticketSchema = z.object({ id: z.number().int().positive(), ticketId: z.string(), status: z.string(), subject: z.string() });
+const ticketSchema = z.object({ id: z.number().int().positive(), ticketId: z.string(), status: z.string(), subject: z.string(), createdAt: z.iso.datetime().optional() });
 const messageSchema = z.object({ id: z.number().int().positive(), body: z.string(), authorName: z.string(),
   authorType: z.string(), thread: z.literal('client'), createdAt: z.string() });
 const messagesSchema = z.object({ ticket: ticketSchema, messages: z.array(messageSchema).max(100),

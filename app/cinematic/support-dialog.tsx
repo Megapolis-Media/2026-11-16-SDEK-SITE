@@ -9,6 +9,7 @@ import './support.css';
 const subjects = ['Технический вопрос', 'Общий вопрос'];
 const statusLabels: Record<string, string> = { NEW: 'Ожидает ответа', IN_PROGRESS: 'В работе', CLOSED: 'Завершено' };
 const expiryDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const ticketDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
 export function SupportButton({ onClick, compact = false }: { onClick: () => void; compact?: boolean }) {
   return <button type="button" className={compact ? 'air-support' : 'site-support-link'}
@@ -205,7 +206,9 @@ export function SupportDialog({ dialogRef }: { dialogRef: RefObject<HTMLDialogEl
       <label>Ваши обращения<select aria-label="Ваши обращения" value={ticket?.id ?? ''} disabled={busy} onChange={event => {
         const selected = tickets.find(item => item.id === Number(event.target.value)) ?? null;
         chosen.current = selected?.id ?? null; setTicket(selected); setMessages([]); setMessage(''); setError(''); setRecovery(null); setCopyNotice('');
-      }}><option value="">Новое обращение</option>{tickets.map(item => <option key={item.id} value={item.id}>{item.ticketId}: {item.subject}</option>)}</select></label>
+      }}><option value="">Новое обращение</option>{tickets.map(item => <option key={item.id} value={item.id}>
+        {item.subject}{item.createdAt ? ' · ' + ticketDate.format(new Date(item.createdAt)) : ''}
+      </option>)}</select></label>
       {older !== null && <button type="button" disabled={busy} onClick={() => void perform(async signal => {
         const page = await bridge<TicketPage>('tickets?before=' + older, undefined, signal);
         if (!signal.aborted) { setTickets(previous => [...previous, ...page.tickets.filter(item => !previous.some(old => old.id === item.id))]); setOlder(page.hasMore ? page.nextCursor : null); }
