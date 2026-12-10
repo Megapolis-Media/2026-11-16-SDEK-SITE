@@ -96,6 +96,17 @@
 .site-support-intake > p { color: #a4cabb; font-size: 13px; line-height: 1.5; }
 .site-support-conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .site-support-conversation-heading { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 12px 20px; border-top: 1px solid #a4f5d023; color: #c5ecdf; font-size: 12px; }
+.site-support-subject { overflow-wrap: anywhere; font-size: 14px; }
+.site-support-text-button { min-height: 44px; padding: 5px 0; border: 0; background: transparent; color: #b7f2d9; font: inherit; font-size: 13px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.site-support-text-button:disabled { opacity: .55; cursor: default; }
+.site-support-intake > .site-support-text-button { justify-self: center; }
+.site-support-recovery { flex: none; margin: 0 14px 12px; padding: 10px 12px; border: 1px solid #9cf4d054; border-radius: 10px; background: #193e35; }
+.site-support-recovery header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
+.site-support-recovery h3 { font-size: 14px; }
+.site-support-recovery time, .site-support-recovery p { color: #c5ecdf; font-size: 12px; line-height: 1.4; }
+.site-support-recovery > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-block: 4px; }
+.site-support-recovery input { width: 86px; min-height: 44px; padding: 7px 8px; border: 1px solid #9cf4d054; border-radius: 8px; background: #092228; color: #f2fff9; font: 700 19px monospace; letter-spacing: .12em; }
+.site-support-recovery > div button:last-child { margin-left: auto; }
 .site-support-ticket-status { display: inline-flex; align-items: center; gap: 7px; }
 .site-support-ticket-status::before { content: ''; width: 6px; height: 6px; flex: none; border-radius: 50%; background: #81efc4; }
 .site-support-ticket-status[data-status='CLOSED']::before { background: #a4cabb; }

@@ -8,7 +8,10 @@ import { centralStatuses } from '../central-support-types';
 
 const cookieName = '__Host-cdek-support';
 const secret = z.string().regex(/^[A-Za-z0-9_-]{20,512}$/);
-const visitorSchema = z.object({ id: z.number().int().positive(), kind: z.literal('guest'), name: z.string() });
+const visitorEmail = z.string().trim().email().max(254);
+const shortCode = z.string().trim().toUpperCase().regex(/^[A-HJ-NP-Z2-9]{4}$/);
+const recoverySchema = z.object({ recoveryCode: shortCode, expiresAt: z.iso.datetime() });
+const visitorSchema = z.object({ id: z.number().int().positive(), kind: z.literal('guest'), name: z.string(), email: visitorEmail.nullable().optional() });
 const sessionSchema = z.object({ visitorToken: secret, visitor: visitorSchema });
 const ticketSchema = z.object({ id: z.number().int().positive(), ticketId: z.string(), status: z.string(), subject: z.string() });
 const messageSchema = z.object({ id: z.number().int().positive(), body: z.string(), authorName: z.string(),
@@ -65,6 +68,8 @@ async function upstream(path: string, method = 'GET', body?: object, token?: str
     const value = code.success ? code.data.code ?? '' : '';
     if (value === 'INTEGRATION_UNAUTHORIZED') throw new BridgeError(502, 'Подключение поддержки требует проверки администратором.', value);
     if (value === 'SESSION_INVALID') throw new BridgeError(401, 'Сессия поддержки завершена. Укажите имя или восстановите переписку.', value);
+    if (value === 'RECOVERY_INVALID') throw new BridgeError(401, 'Проверьте код. Код восстановления действует семь дней.', value);
+    if (value === 'RECOVERY_RATE_LIMITED') throw new BridgeError(429, 'Слишком много попыток восстановления. Попробуйте позже.', value);
     const status = response.status >= 500 ? 502 : response.status;
     throw new BridgeError(status, status === 429 ? 'Слишком много запросов. Подождите немного.' :
       status >= 500 ? 'Поддержка временно недоступна. Повторите попытку позже.' :
@@ -167,26 +172,28 @@ export async function handleBridge(request: Request, path: string[]) {
       body = input.body;
     }
     if (action === 'session' && !get) {
-      const input = z.object({ name: z.string().trim().min(1).max(120) }).strict().parse(body);
+      const input = z.object({ name: z.string().trim().min(1).max(120), email: visitorEmail.optional() }).strict().parse(body);
       const old = (await cookies()).get(cookieName)?.value;
       let token: string | undefined;
       if (old && secret.safeParse(old).success) {
         try { token = (await current()).visitorToken; }
         catch (error) { if (!(error instanceof BridgeError && error.code === 'SESSION_INVALID')) throw error; }
       }
-      const session = received(sessionSchema, await upstream('/sessions', 'POST', { kind: 'guest', name: input.name }, token));
+      if (!token && !input.email) return json({ error: 'Укажите email для связи.' }, 400);
+      const session = received(sessionSchema, await upstream('/sessions', 'POST', { kind: 'guest', ...input }, token));
       return setCookie(json({ visitor: session.visitor }), session.visitorToken);
     }
     if (action === 'session/recover' && !get) {
-      const { recoveryCode } = z.object({ recoveryCode: secret }).strict().parse(body);
-      const session = received(sessionSchema, await upstream('/sessions/resume', 'POST', { token: recoveryCode }));
+      const { recoveryCode } = z.object({ recoveryCode: shortCode }).strict().parse(body);
+      const session = received(sessionSchema, await upstream('/sessions/recover', 'POST', { recoveryCode }));
       return setCookie(json({ visitor: session.visitor }), session.visitorToken);
     }
     const session = await current();
     const token = session.visitorToken;
     await limit('session:' + token, 120);
     if (action === 'session' && get) return setCookie(json({ visitor: session.visitor }), token);
-    if (action === 'session/recovery-code' && !get) return json({ recoveryCode: token });
+    if (action === 'session/recovery-code' && !get)
+      return json(received(recoverySchema, await upstream('/sessions/recovery-code', 'POST', {}, token)));
     if (action === 'session/forget' && !get) {
       await upstream('/sessions/revoke', 'POST', {}, token);
       return setCookie(json({ ok: true }), '', 0);

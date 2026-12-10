@@ -2,9 +2,13 @@
 
 import { type FormEvent, type RefObject, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { supportDescriptionLimit } from '../support-types';
-import type { SupportVisitor, CentralTicket, CentralMessage, CentralMessages } from '../support-bridge-types';
+import type { SupportVisitor, SupportRecoveryCode, CentralTicket, CentralMessage, CentralMessages } from '../support-bridge-types';
 import { Icon } from './icons';
 import './support.css';
+
+const subjects = ['Технический вопрос', 'Общий вопрос'];
+const statusLabels: Record<string, string> = { NEW: 'Ожидает ответа', IN_PROGRESS: 'В работе', CLOSED: 'Завершено' };
+const expiryDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 export function SupportButton({ onClick, compact = false }: { onClick: () => void; compact?: boolean }) {
   return <button type="button" className={compact ? 'air-support' : 'site-support-link'}
@@ -32,6 +36,12 @@ export function SupportDialog({ dialogRef }: { dialogRef: RefObject<HTMLDialogEl
   const [messages, setMessages] = useState<CentralMessage[]>([]);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [subject, setSubject] = useState('');
+  const [recovering, setRecovering] = useState(false);
+  const [enteredCode, setEnteredCode] = useState('');
+  const [recovery, setRecovery] = useState<SupportRecoveryCode | null>(null);
+  const [copyNotice, setCopyNotice] = useState('');
+  const savedCode = useRef<HTMLInputElement>(null);
   const [description, setDescription] = useState('');
   const [message, setMessage] = useState('');
   const [reload, setReload] = useState(0);
@@ -48,7 +58,8 @@ export function SupportDialog({ dialogRef }: { dialogRef: RefObject<HTMLDialogEl
         const session = await bridge<{ visitor: SupportVisitor }>('session', undefined, abort.signal);
         const page = await bridge<TicketPage>('tickets', undefined, abort.signal);
         if (abort.signal.aborted) return;
-        setVisitor(session.visitor); setName(session.visitor.name);
+        setVisitor(session.visitor); setName(session.visitor.name); setEmail(session.visitor.email ?? '');
+        setRecovering(false);
         setTickets(page.tickets); setOlder(page.hasMore ? page.nextCursor : null);
         setTicket(page.tickets.find(item => item.id === chosen.current) ?? page.tickets[0] ?? null);
         setMessages([]); setError('');
@@ -120,21 +131,45 @@ export function SupportDialog({ dialogRef }: { dialogRef: RefObject<HTMLDialogEl
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!description.trim() || !name.trim()) return;
+    if (!description.trim() || !name.trim() || !email.trim() || !subjects.includes(subject)) return;
     await perform(async signal => {
-      const session = await bridge<{ visitor: SupportVisitor }>('session', { name: name.trim() }, signal);
-      const body = description.trim() + (email.trim() ? '\n\nEmail для связи: ' + email.trim() : '');
-      if (submission.current?.key !== body) submission.current = { key: body, id: crypto.randomUUID() };
+      const session = await bridge<{ visitor: SupportVisitor }>('session', { name: name.trim(), email: email.trim() }, signal);
+      const body = description.trim();
+      const signature = JSON.stringify([name.trim(), email.trim(), subject, body]);
+      if (submission.current?.key !== signature) submission.current = { key: signature, id: crypto.randomUUID() };
       const result = await bridge<{ ticket: CentralTicket; messages: CentralMessage[] }>('tickets',
-        { subject: 'Обращение с сайта CDEK FM', body, clientRequestId: submission.current.id,
-          ...(email.trim() ? { contactEmail: email.trim() } : {}) }, signal);
+        { subject, body, clientRequestId: submission.current.id, contactEmail: email.trim() }, signal);
       if (signal.aborted) return;
       setVisitor(session.visitor);
       setTickets(previous => [result.ticket, ...previous.filter(item => item.id !== result.ticket.id)]);
       chosen.current = result.ticket.id; setTicket(result.ticket); setMessages(result.messages);
       submission.current = null;
       setDescription('');
+      if (!tickets.length) {
+        const code = await bridge<SupportRecoveryCode>('session/recovery-code', {}, signal);
+        if (!signal.aborted) { setRecovery(code); setCopyNotice(''); }
+      }
     });
+  }
+
+  function recover(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void perform(async signal => {
+      const session = await bridge<{ visitor: SupportVisitor }>('session/recover', { recoveryCode: enteredCode }, signal);
+      const page = await bridge<TicketPage>('tickets', undefined, signal);
+      if (signal.aborted) return;
+      setVisitor(session.visitor); setName(session.visitor.name); setEmail(session.visitor.email ?? '');
+      setTickets(page.tickets); setOlder(page.hasMore ? page.nextCursor : null);
+      const restored = page.tickets[0] ?? null;
+      chosen.current = restored?.id ?? null; setTicket(restored); setMessages([]);
+      setEnteredCode(''); setRecovering(false); setRecovery(null); setCopyNotice('');
+    });
+  }
+
+  async function copyRecovery() {
+    if (!recovery) return;
+    try { await navigator.clipboard.writeText(recovery.recoveryCode); setCopyNotice('Скопировано'); }
+    catch { savedCode.current?.focus(); savedCode.current?.select(); setCopyNotice('Скопируйте выделенный код.'); }
   }
 
   function reply(event: FormEvent<HTMLFormElement>) {
@@ -154,10 +189,11 @@ export function SupportDialog({ dialogRef }: { dialogRef: RefObject<HTMLDialogEl
   }
 
   return <dialog ref={dialogRef} id="technical-support" className="site-support-dialog" aria-labelledby="support-title"
-    onClose={() => { mutation.current?.abort(); }}>
+    onClose={() => { mutation.current?.abort(); setRecovery(null); setEnteredCode(''); setCopyNotice(''); }}>
     <header className="site-support-heading">
       <span className="site-support-mark"><Icon name="support" size={22} /></span>
-      <div><h2 id="support-title">Техническая поддержка</h2><p>Команда CDEK FM</p></div>
+      <div><h2 id="support-title">Техническая поддержка</h2>
+        <p role="status">{ticket && !recovering ? statusLabels[ticket.status] ?? ticket.status : 'Команда CDEK FM'}</p></div>
       <button type="button" className="site-support-close" aria-label="Закрыть" onClick={() => dialogRef.current?.close()}>
         <Icon name="close" size={21} />
       </button>
@@ -165,37 +201,59 @@ export function SupportDialog({ dialogRef }: { dialogRef: RefObject<HTMLDialogEl
     {error && <p className="site-support-error" role="alert">{error} <button type="button" onClick={() => setReload(value => value + 1)} disabled={busy}>Повторить загрузку</button></p>}
     <div className="site-support-content">
     {visitor === undefined ? <p className="site-support-loading" role="status">{error ? 'Поддержка временно недоступна.' : 'Открываем поддержку…'}</p> : <>
-    {!!tickets.length && <div className="site-support-form site-support-switcher">
+    {!!tickets.length && !recovering && <div className="site-support-form site-support-switcher">
       <label>Ваши обращения<select aria-label="Ваши обращения" value={ticket?.id ?? ''} disabled={busy} onChange={event => {
         const selected = tickets.find(item => item.id === Number(event.target.value)) ?? null;
-        chosen.current = selected?.id ?? null; setTicket(selected); setMessages([]); setMessage(''); setError('');
+        chosen.current = selected?.id ?? null; setTicket(selected); setMessages([]); setMessage(''); setError(''); setRecovery(null); setCopyNotice('');
       }}><option value="">Новое обращение</option>{tickets.map(item => <option key={item.id} value={item.id}>{item.ticketId}: {item.subject}</option>)}</select></label>
       {older !== null && <button type="button" disabled={busy} onClick={() => void perform(async signal => {
         const page = await bridge<TicketPage>('tickets?before=' + older, undefined, signal);
         if (!signal.aborted) { setTickets(previous => [...previous, ...page.tickets.filter(item => !previous.some(old => old.id === item.id))]); setOlder(page.hasMore ? page.nextCursor : null); }
       })}>Показать прежние обращения</button>}
     </div>}
-    {!ticket ? <form className="site-support-form site-support-intake" onSubmit={event => void send(event)}>
+    {recovering ? <form className="site-support-form site-support-intake" onSubmit={recover}>
+      <label>Код восстановления<input name="recoveryCode" autoComplete="off" autoCapitalize="characters" spellCheck={false}
+        autoFocus minLength={4} maxLength={4} pattern="[A-HJ-NP-Za-hj-np-z2-9]{4}" required value={enteredCode} readOnly={busy}
+        onChange={event => setEnteredCode(event.currentTarget.value.toUpperCase())} /></label>
+      <button className="site-support-submit" disabled={busy || enteredCode.length !== 4}>{busy ? 'Восстанавливаем…' : 'Восстановить чат'}</button>
+      <button className="site-support-text-button" type="button" disabled={busy} onClick={() => { setRecovering(false); setEnteredCode(''); setError(''); }}>К новому обращению</button>
+    </form> : !ticket ? <form className="site-support-form site-support-intake" onSubmit={event => void send(event)}>
       <label>Ваше имя<input name="name" autoComplete="name" maxLength={120} required value={name} readOnly={busy} onChange={event => setName(event.target.value)} /></label>
-      <label>Email для связи (необязательно)
-        <input type="email" name="email" autoComplete="email" maxLength={254} value={email} readOnly={busy}
+      <label>Email для связи
+        <input type="email" name="email" autoComplete="email" maxLength={254} required value={email} readOnly={busy}
           onChange={event => setEmail(event.currentTarget.value)} />
       </label>
-      <label>С чем нужна помощь
+      <label>Тема<select name="subject" required value={subject} disabled={busy} onChange={event => setSubject(event.currentTarget.value)}>
+        <option value="" disabled>Выберите тему</option>{subjects.map(value => <option key={value} value={value}>{value}</option>)}
+      </select></label>
+      <label>Сообщение
         <textarea name="description" rows={5} maxLength={supportDescriptionLimit} required value={description}
           readOnly={busy} onChange={event => setDescription(event.currentTarget.value)} />
       </label>
-      <button className="site-support-submit" type="submit" disabled={busy || !description.trim() || !name.trim()}>
-        {busy ? 'Отправляем…' : 'Отправить заявку'}
+      <button className="site-support-submit" type="submit" disabled={busy || !description.trim() || !name.trim() || !email.trim() || !subject}>
+        {busy ? 'Отправляем…' : 'Начать чат'}
       </button>
+      <button className="site-support-text-button" type="button" disabled={busy} onClick={() => {
+        setRecovering(true); setError(''); setEnteredCode(''); setRecovery(null);
+      }}>У меня есть код</button>
       <p>Ответ поддержки появится в этом окне. Переписка доступна в текущем браузерном сеансе.</p>
     </form> : <div className="site-support-conversation">
       <div className="site-support-conversation-heading">
-        <span>{ticket.ticketId}</span>
-        <span className="site-support-ticket-status" data-status={ticket.status} role="status">
-          {ticket.status === 'CLOSED' ? 'Закрыто' : ticket.status === 'IN_PROGRESS' ? 'В работе' : 'Новое обращение'}
-        </span>
+        <strong className="site-support-subject">{ticket.subject}</strong>
+        {!recovery && <button className="site-support-text-button" type="button" disabled={busy} onClick={() => void perform(async signal => {
+          const code = await bridge<SupportRecoveryCode>('session/recovery-code', {}, signal);
+          if (!signal.aborted) { setRecovery(code); setCopyNotice(''); }
+        })}>Показать код восстановления</button>}
       </div>
+      {recovery && <section className="site-support-recovery" aria-labelledby="support-recovery-title">
+        <header><h3 id="support-recovery-title">Сохраните код</h3>
+          <time dateTime={recovery.expiresAt}>До {expiryDate.format(new Date(recovery.expiresAt))}</time></header>
+        <div><input ref={savedCode} aria-label="Ваш код восстановления" value={recovery.recoveryCode} readOnly autoComplete="off" />
+          <button type="button" className="site-support-text-button" onClick={() => void copyRecovery()}>Скопировать</button>
+          <button type="button" className="site-support-text-button" onClick={() => { setRecovery(null); setCopyNotice(''); }}>Готово</button></div>
+        <p>На другом устройстве выберите «У меня есть код». Код действует семь дней.</p>
+        {copyNotice && <p role="status">{copyNotice}</p>}
+      </section>}
       <ol ref={messageList} className="site-support-messages" aria-label="Переписка" aria-live="polite" aria-relevant="additions text"
         onScroll={event => {
           const list = event.currentTarget;
