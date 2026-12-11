@@ -9,5 +9,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: '#062229', colorScheme: 'dark' };
 
 export default function Layout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="ru"><body>{children}</body></html>;
+  return <html lang="ru"><body>{children}
+    <script type="module" async src="https://help.megapolis.media/websites/widget/v1.js" />
+  </body></html>;
 }

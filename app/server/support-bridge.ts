@@ -8,15 +8,18 @@ import { centralStatuses } from '../central-support-types';
 
 const cookieName = '__Host-cdek-support';
 const secret = z.string().regex(/^[A-Za-z0-9_-]{20,512}$/);
-const visitorSchema = z.object({ id: z.number().int().positive(), kind: z.literal('guest'), name: z.string() });
+const visitorEmail = z.string().trim().email().max(254);
+const shortCode = z.string().trim().toUpperCase().regex(/^[A-HJ-NP-Z2-9]{4}$/);
+const recoverySchema = z.object({ recoveryCode: shortCode, expiresAt: z.iso.datetime() });
+const visitorSchema = z.object({ id: z.number().int().positive(), kind: z.literal('guest'), name: z.string(), email: visitorEmail.nullable().optional() });
 const sessionSchema = z.object({ visitorToken: secret, visitor: visitorSchema });
-const ticketSchema = z.object({ id: z.number().int().positive(), ticketId: z.string(), status: z.string(), subject: z.string() });
+const ticketSchema = z.object({ id: z.number().int().positive(), ticketId: z.string(), status: z.string(), subject: z.string(), createdAt: z.iso.datetime().optional() });
 const messageSchema = z.object({ id: z.number().int().positive(), body: z.string(), authorName: z.string(),
   authorType: z.string(), thread: z.literal('client'), createdAt: z.string() });
 const messagesSchema = z.object({ ticket: ticketSchema, messages: z.array(messageSchema).max(100),
   nextCursor: z.number().int().nonnegative(), hasMore: z.boolean() });
 const uuid = z.string().uuid();
-const text = z.string().trim().min(1).max(4000);
+const text = z.string().trim().min(1).max(12_000);
 
 class BridgeError extends Error {
   constructor(public status: number, message: string, public code = '') { super(message); }
@@ -65,6 +68,8 @@ async function upstream(path: string, method = 'GET', body?: object, token?: str
     const value = code.success ? code.data.code ?? '' : '';
     if (value === 'INTEGRATION_UNAUTHORIZED') throw new BridgeError(502, 'Подключение поддержки требует проверки администратором.', value);
     if (value === 'SESSION_INVALID') throw new BridgeError(401, 'Сессия поддержки завершена. Укажите имя или восстановите переписку.', value);
+    if (value === 'RECOVERY_INVALID') throw new BridgeError(401, 'Проверьте код. Код восстановления действует семь дней.', value);
+    if (value === 'RECOVERY_RATE_LIMITED') throw new BridgeError(429, 'Слишком много попыток восстановления. Попробуйте позже.', value);
     const status = response.status >= 500 ? 502 : response.status;
     throw new BridgeError(status, status === 429 ? 'Слишком много запросов. Подождите немного.' :
       status >= 500 ? 'Поддержка временно недоступна. Повторите попытку позже.' :
@@ -162,31 +167,33 @@ export async function handleBridge(request: Request, path: string[]) {
       await limit('ip:' + (request.headers.get('cf-connecting-ip') || 'unknown'), 30);
     let body: unknown;
     if (!get) {
-      const input = await readSupportBody(request);
+      const input = await readSupportBody(request, 96 * 1024);
       if ('error' in input) return input.error;
       body = input.body;
     }
     if (action === 'session' && !get) {
-      const input = z.object({ name: z.string().trim().min(1).max(120) }).strict().parse(body);
+      const input = z.object({ name: z.string().trim().min(1).max(120), email: visitorEmail.optional() }).strict().parse(body);
       const old = (await cookies()).get(cookieName)?.value;
       let token: string | undefined;
       if (old && secret.safeParse(old).success) {
         try { token = (await current()).visitorToken; }
         catch (error) { if (!(error instanceof BridgeError && error.code === 'SESSION_INVALID')) throw error; }
       }
-      const session = received(sessionSchema, await upstream('/sessions', 'POST', { kind: 'guest', name: input.name }, token));
+      if (!token && !input.email) return json({ error: 'Укажите email для связи.' }, 400);
+      const session = received(sessionSchema, await upstream('/sessions', 'POST', { kind: 'guest', ...input }, token));
       return setCookie(json({ visitor: session.visitor }), session.visitorToken);
     }
     if (action === 'session/recover' && !get) {
-      const { recoveryCode } = z.object({ recoveryCode: secret }).strict().parse(body);
-      const session = received(sessionSchema, await upstream('/sessions/resume', 'POST', { token: recoveryCode }));
+      const { recoveryCode } = z.object({ recoveryCode: shortCode }).strict().parse(body);
+      const session = received(sessionSchema, await upstream('/sessions/recover', 'POST', { recoveryCode }));
       return setCookie(json({ visitor: session.visitor }), session.visitorToken);
     }
     const session = await current();
     const token = session.visitorToken;
     await limit('session:' + token, 120);
     if (action === 'session' && get) return setCookie(json({ visitor: session.visitor }), token);
-    if (action === 'session/recovery-code' && !get) return json({ recoveryCode: token });
+    if (action === 'session/recovery-code' && !get)
+      return json(received(recoverySchema, await upstream('/sessions/recovery-code', 'POST', {}, token)));
     if (action === 'session/forget' && !get) {
       await upstream('/sessions/revoke', 'POST', {}, token);
       return setCookie(json({ ok: true }), '', 0);
@@ -195,12 +202,14 @@ export async function handleBridge(request: Request, path: string[]) {
       const params = new URL(request.url).searchParams;
       const before = params.get('before');
       if (before !== null && !/^[1-9]\d{0,14}$/.test(before)) return json({}, 400);
+      const pageSize = params.get('limit') ?? '30';
+      if (!/^(?:[1-9]\d?|100)$/.test(pageSize)) return json({}, 400);
       const result = received(z.object({ tickets: z.array(ticketSchema).max(100), hasMore: z.boolean(), nextCursor: z.number().int().positive().nullable() }),
-        await upstream('/tickets?limit=30' + (before ? '&before=' + before : ''), 'GET', undefined, token));
+        await upstream('/tickets?limit=' + pageSize + (before ? '&before=' + before : ''), 'GET', undefined, token));
       return json(result);
     }
     if (action === 'tickets' && !get) {
-      const input = z.object({ subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(12_000), clientRequestId: uuid,
+      const input = z.object({ subject: z.string().trim().min(1).max(240), body: text, clientRequestId: uuid,
         contactEmail: z.string().trim().email().max(254).optional() }).strict().parse(body);
       const result = received(z.object({ ticket: ticketSchema, messages: z.array(messageSchema).max(100) }), await upstream('/tickets', 'POST', input, token));
       return json(result, 201);
@@ -209,14 +218,14 @@ export async function handleBridge(request: Request, path: string[]) {
       if (get) {
         const after = new URL(request.url).searchParams.get('after') ?? '0';
         if (!/^\d{1,15}$/.test(after)) return json({}, 400);
-        return json(received(messagesSchema, await upstream(`/tickets/${id}/messages?after=${after}&limit=100`, 'GET', undefined, token)));
+        return json(received(messagesSchema, await upstream(`/tickets/${id}/messages?after=${after}&limit=20`, 'GET', undefined, token)));
       }
       const input = z.object({ body: text, clientMessageId: uuid }).strict().parse(body);
       const result = received(z.object({ message: messageSchema }), await upstream(`/tickets/${id}/messages`, 'POST', input, token));
       return json(result, 201);
     }
     if (ticketPath && path.length === 3 && path[2] === 'rating' && !get) {
-      const input = z.object({ rating: z.number().int().min(1).max(5), comment: z.string().trim().max(2000).optional() }).strict().parse(body);
+      const input = z.object({ rating: z.number().int().min(1).max(5), comment: z.string().trim().max(4000).optional() }).strict().parse(body);
       await upstream(`/tickets/${id}/rating`, 'POST', input, token);
       return json({ ok: true });
     }

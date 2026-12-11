@@ -1,0 +1,13 @@
+.footer-studio {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 20px 24px;
+}
+.footer-studio > megapolis-support { display: block; flex: none; }
+.footer-studio > megapolis-support[hidden] { display: none; }
+.site-footer:has(.footer-studio) { z-index: 7; }
+@media (max-width: 600px) {
+  .footer-studio { justify-content: center; gap: 16px; }
+}

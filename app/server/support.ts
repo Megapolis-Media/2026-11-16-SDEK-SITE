@@ -11,12 +11,12 @@ function database() {
   return env.DB;
 }
 
-export async function readSupportBody(request: Request): Promise<{ body: unknown } | { error: Response }> {
+export async function readSupportBody(request: Request, maximumBytes = 24_000): Promise<{ body: unknown } | { error: Response }> {
   if (mediaType(request) !== 'application/json') {
     return { error: json({ error: 'Ожидается запрос в формате JSON.' }, 415) };
   }
   try {
-    return { body: JSON.parse(new TextDecoder().decode(await readBytes(request, 24_000))) };
+    return { body: JSON.parse(new TextDecoder().decode(await readBytes(request, maximumBytes))) };
   } catch (error) {
     return { error: error instanceof RangeError
       ? json({ error: 'Заявка слишком длинная.' }, 413)

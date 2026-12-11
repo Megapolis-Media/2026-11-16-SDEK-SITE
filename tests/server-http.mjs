@@ -72,6 +72,10 @@ try {
   check((await json('/support-api/session', { name: 'Test' }, { headers: { origin: 'https://other.test' } })).status, 403, 'support bridge origin guard');
   for (const url of ['/', '/admin', '/api/site-settings', '/api/chat', '/visual/cdek-fm.svg']) check((await request(url)).status, 200, url);
   const landing = await (await request('/')).text();
+  check((landing.match(/<megapolis-support\b/g) ?? []).length, 1, 'one shared support widget');
+  assert.match(landing, /<script\b(?=[^>]*type="module")(?=[^>]*src="https:\/\/help\.megapolis\.media\/websites\/widget\/v1\.js")[^>]*>/); checks++;
+  assert.match(landing, /class="footer-studio"[^>]*>\s*<megapolis-support\b[^>]*id="footer-support"[^>]*>[\s\S]*?class="footer-media"/); checks++;
+  assert.doesNotMatch(landing, /id="technical-support"/); checks++;
   const assets = [...landing.matchAll(/(?:src|href)="(\/[^" ]+\.(?:js|css)(?:\?[^" ]*)?)"/g)].map(match => match[1]);
   assert.ok(assets.length > 0, 'Landing page references its built assets'); checks++;
   for (const asset of [...new Set(assets)].slice(0, 6)) check((await request(asset)).status, 200, asset);
