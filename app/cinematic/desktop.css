@@ -120,8 +120,3 @@
     height: clamp(110px, calc(100svh - var(--header) - var(--dock-space) - 290px), 260px);
   }
 }
-/* Leave the shared support launcher's fixed corner accessible beside the player. */
-@media (min-width: 931px) and (max-width: 1400px) {
-  html:has(.live-stage) { --dock-space: max(178px, calc(164px + env(safe-area-inset-bottom))); }
-  .air-dock { bottom: max(88px, calc(env(safe-area-inset-bottom) + 76px)); }
-}

@@ -74,7 +74,7 @@ try {
   const landing = await (await request('/')).text();
   check((landing.match(/<megapolis-support\b/g) ?? []).length, 1, 'one shared support widget');
   assert.match(landing, /<script\b(?=[^>]*type="module")(?=[^>]*src="https:\/\/help\.megapolis\.media\/websites\/widget\/v1\.js")[^>]*>/); checks++;
-  assert.match(landing, /<megapolis-support header-color="#264b3c">/); checks++;
+  assert.match(landing, /class="footer-studio"[^>]*>\s*<megapolis-support\b[^>]*id="footer-support"[^>]*>[\s\S]*?class="footer-media"/); checks++;
   assert.doesNotMatch(landing, /id="technical-support"/); checks++;
   const assets = [...landing.matchAll(/(?:src|href)="(\/[^" ]+\.(?:js|css)(?:\?[^" ]*)?)"/g)].map(match => match[1]);
   assert.ok(assets.length > 0, 'Landing page references its built assets'); checks++;

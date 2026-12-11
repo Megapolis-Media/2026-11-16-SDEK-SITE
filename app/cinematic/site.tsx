@@ -15,6 +15,7 @@ import './on-air.css';
 import './chat.css';
 import './desktop.css';
 import { Icon } from './icons';
+import { FooterSupport } from './support-footer';
 
 function BroadcastCopy({ edition, titleId }: { edition: Edition; titleId?: string }) {
   const hero = edition.hero;
@@ -145,7 +146,10 @@ export function Site({ initial, editorial }: { initial: PublicEdition; editorial
         <div className="footer-content wrap">
           {edition.tracksEnabled && !chatTarget && <TrackOrder />}
         <a className="brand" href="#broadcast" aria-label="СДЭК"><NextImage unoptimized src="/visual/cdek-mark.svg" alt="СДЭК" width="96" height="26" loading="lazy" /></a>
-        <a className="footer-media" href="https://megapolis.media/" target="_blank" rel="noopener noreferrer"><NextImage unoptimized src="/visual/megapolis-media.webp" alt="Мегаполис Медиа" width="168" height="33" loading="lazy" /></a>
+        <div className="footer-studio">
+          <FooterSupport />
+          <a className="footer-media" href="https://megapolis.media/" target="_blank" rel="noopener noreferrer"><NextImage unoptimized src="/visual/megapolis-media.webp" alt="Мегаполис Медиа" width="168" height="33" loading="lazy" /></a>
+        </div>
         </div>
       </footer>
       <div className="route-return" id={returnId}>
