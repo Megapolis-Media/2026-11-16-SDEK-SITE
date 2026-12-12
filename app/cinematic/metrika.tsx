@@ -29,7 +29,7 @@ export function startMetrika(id: string, webvisor: boolean, diagnostic: string |
     const ready = () => { clearTimeout(timer); report('initialized'); };
     document.addEventListener(event, ready);
     const script = document.createElement('script');
-    script.async = true; script.src = 'https://mc.yandex.ru/metrika/tag.js'; script.dataset.cdekMetrika = '';
+    script.async = true; script.src = 'https://mc.yandex.ru/metrika/tag.js?id=' + id; script.dataset.cdekMetrika = '';
     script.onerror = () => { clearTimeout(timer); report('Не удалось загрузить скрипт Яндекса. Проверьте сеть, CSP и блокировщик.'); };
     script.onload = () => {
       report('loaded'); initialized = true;
