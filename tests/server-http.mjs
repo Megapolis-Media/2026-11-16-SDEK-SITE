@@ -71,6 +71,9 @@ try {
   check((await json('/support-api/session', { name: 'Test', externalUserId: 'spoofed' })).status, 400, 'support cannot impersonate an account');
   check((await json('/support-api/session', { name: 'Test' }, { headers: { origin: 'https://other.test' } })).status, 403, 'support bridge origin guard');
   for (const url of ['/', '/admin', '/api/site-settings', '/api/chat', '/visual/cdek-fm.svg']) check((await request(url)).status, 200, url);
+  const adminForm = await (await request('/admin')).text();
+  assert.match(adminForm, /name="password"/); checks++;
+  assert.doesNotMatch(adminForm, /name="username"/); checks++;
   const landing = await (await request('/')).text();
   check((landing.match(/<megapolis-support\b/g) ?? []).length, 1, 'one shared support widget');
   assert.match(landing, /<script\b(?=[^>]*type="module")(?=[^>]*src="https:\/\/help\.megapolis\.media\/websites\/widget\/v1\.js")[^>]*>/); checks++;
@@ -87,7 +90,7 @@ try {
   check((await json('/api/admin/settings', {}, { method: 'PUT', headers: { 'oai-authenticated-user-email': 'editor@example.com' } })).status, 403, 'forged editor');
   const login = await request('/api/admin/session', { method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ action: 'login', username: 'megapolis', password }).toString() });
+    body: new URLSearchParams({ action: 'login', password }).toString() });
   check(login.status, 303, 'login');
   assert.match(login.headers.get('set-cookie'), /Secure; HttpOnly; SameSite=Lax/); checks++;
   const cookie = login.headers.get('set-cookie').split(';')[0];
@@ -156,7 +159,7 @@ try {
     origin: 'https://cdek-fm.test', 'cf-connecting-ip': '192.0.2.88' };
   const proxyLogin = await request('/api/admin/session', { method: 'POST',
     headers: { ...proxyHeaders, 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ action: 'login', username: 'megapolis', password }).toString() });
+    body: new URLSearchParams({ action: 'login', password }).toString() });
   check(proxyLogin.status, 303, 'HTTPS proxy login');
   const proxyCookie = proxyLogin.headers.get('set-cookie').split(';')[0];
   const proxySession = { ...proxyHeaders, cookie: proxyCookie };
