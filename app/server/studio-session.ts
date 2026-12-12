@@ -31,7 +31,7 @@ export async function hasStudioSession() {
   `).bind(token, hash(verifier), Date.now()).first();
 }
 
-export async function startStudioSession(request: Request, username: string, password: string) {
+export async function startStudioSession(request: Request, password: string) {
   const db = env.DB;
   const verifier = env.CDEK_ADMIN_PASSWORD_HASH ?? '';
   const encoded = /^scrypt\$([0-9a-f]{32})\$([0-9a-f]{64})$/.exec(verifier);
@@ -56,7 +56,7 @@ export async function startStudioSession(request: Request, username: string, pas
       (error, key) => error ? reject(error) : resolve(key));
   });
   const passwordMatches = timingSafeEqual(digest, Buffer.from(encoded[2], 'hex'));
-  if (username.trim().toLowerCase() !== 'megapolis' || !passwordMatches) return { error: 'credentials' } as const;
+  if (!passwordMatches) return { error: 'credentials' } as const;
 
   const token = randomBytes(32).toString('base64url');
   const previous = await tokenHash();

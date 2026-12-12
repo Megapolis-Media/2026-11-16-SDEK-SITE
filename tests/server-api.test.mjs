@@ -106,7 +106,7 @@ beforeEach(async () => {
   for (const key of ['CDEK_SUPPORT_EMAIL_FROM', 'CDEK_SUPPORT_RESEND_KEY', 'CDEK_SUPPORT_HELPDESK_URL', 'CDEK_SUPPORT_HELPDESK_TOKEN']) delete env[key];
   for (const name of ['support_delivery', 'support_ticket', 'support_settings', 'chat_message', 'chat_photo_daily',
     'chat_moderation', 'track_request', 'studio_session', 'studio_login_attempt', 'site_studio']) database().exec('DELETE FROM ' + name);
-  const login = await call(session.POST, '/api/admin/session', 'POST', new URLSearchParams({ action: 'login', username: 'megapolis', password }).toString(),
+  const login = await call(session.POST, '/api/admin/session', 'POST', new URLSearchParams({ action: 'login', password }).toString(),
     { 'content-type': 'application/x-www-form-urlencoded' });
   assert.equal(login.status, 303);
   adminCookie = login.headers.get('set-cookie')?.split(';')[0];
@@ -382,14 +382,14 @@ test('chat images are persisted, served with an etag, and return 304 for the sam
 });
 
 test('login throttling blocks repeated guesses and expires without locking out the editor forever', async () => {
-  const form = new URLSearchParams({ action: 'login', username: 'megapolis', password: 'wrong-password' }).toString();
+  const form = new URLSearchParams({ action: 'login', password: 'wrong-password' }).toString();
   const headers = { 'content-type': 'application/x-www-form-urlencoded' };
   for (let attempt = 0; attempt < 12; attempt++) {
     assert.equal((await call(session.POST, '/api/admin/session', 'POST', form, headers)).headers.get('location'), '/admin?error=credentials');
   }
   assert.equal((await call(session.POST, '/api/admin/session', 'POST', form, headers)).headers.get('location'), '/admin?error=limited');
   database().exec('UPDATE studio_login_attempt SET expires_at = 0');
-  const valid = new URLSearchParams({ action: 'login', username: 'megapolis', password }).toString();
+  const valid = new URLSearchParams({ action: 'login', password }).toString();
   assert.equal((await call(session.POST, '/api/admin/session', 'POST', valid, headers)).headers.get('location'), '/admin');
 });
 

@@ -27,12 +27,11 @@ export async function POST(request: Request) {
       return redirectTo(path, cookie);
     }
 
-    const username = form.get('username') ?? '';
     const password = form.get('password') ?? '';
-    if (action !== 'login' || !username || username.length > 64 || !password || password.length > 128)
+    if (action !== 'login' || !password || password.length > 128)
       return redirectTo('/admin?error=credentials');
 
-    const session = await startStudioSession(request, username, password);
+    const session = await startStudioSession(request, password);
     return session.cookie ? redirectTo('/admin', session.cookie) : redirectTo('/admin?error=' + session.error);
   } catch {
     console.error('Studio session operation failed');
