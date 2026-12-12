@@ -95,12 +95,14 @@ export function blockPresentation(edition: Edition, id: Block) {
 export const studioSchema = z.object({
   active: z.enum(phases),
   metrika: z.string().trim().regex(/^(?:[1-9][0-9]{0,11})?$/, 'Укажите номер счётчика цифрами'),
+  metrikaEnabled: z.boolean().default(true),
+  metrikaWebvisor: z.boolean().default(true),
   contacts: contactsSchema.default(() => defaultContacts()),
   editions: z.object({ before: editionSchema, live: editionSchema, after: editionSchema }),
 });
 export type Studio = z.infer<typeof studioSchema>;
 export type StudioDocument = { studio: Studio; revision: number; updatedAt: number | null };
-export type PublicEdition = { phase: Phase; edition: Edition; metrika: string; contacts: Contacts; revision: number };
+export type PublicEdition = { phase: Phase; edition: Edition; metrika: string; metrikaEnabled: boolean; metrikaWebvisor: boolean; contacts: Contacts; revision: number };
 
 export function defaultStudio(settings: Record<string, unknown> = {}): Studio {
   const february = serviceUrl(settings.CDEK_ARCHIVE_FEBRUARY_URL);
@@ -123,6 +125,6 @@ export function defaultStudio(settings: Record<string, unknown> = {}): Studio {
   const after = structuredClone(edition);
   after.radioEnabled = after.tvEnabled = after.tracksEnabled = false;
   after.blocks.television.visible = false;
-  return { active: 'before', metrika: '105895560', contacts: defaultContacts(settings),
+  return { active: 'before', metrika: '105895560', metrikaEnabled: true, metrikaWebvisor: true, contacts: defaultContacts(settings),
     editions: { before: edition, live: structuredClone(edition), after } };
 }

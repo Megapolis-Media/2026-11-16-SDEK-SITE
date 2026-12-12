@@ -33,5 +33,5 @@ export async function readStudio(): Promise<StudioDocument> {
 }
 
 export function publicEdition({ studio, revision }: StudioDocument): PublicEdition {
-  return { phase: studio.active, edition: studio.editions[studio.active], metrika: studio.metrika, contacts: studio.contacts, revision };
+  return { phase: studio.active, edition: studio.editions[studio.active], metrika: studio.metrika, metrikaEnabled: studio.metrikaEnabled, metrikaWebvisor: studio.metrikaWebvisor, contacts: studio.contacts, revision };
 }
