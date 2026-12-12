@@ -13,7 +13,44 @@ test('Metrika TXT extracts consistent identifiers and only supported data', () =
     `ym(105895560,'init',{webvisor:true});ym(105895560,'init',{webvisor:false})`,
     'https://mc.yandex.ru/watch/0', 'x'.repeat(65537)]) assert.throws(() => parseMetrikaSnippet(bad));
 });
-import { mkdirSync, mkdtempSync } from 'node:fs';
+test('Metrika queues init before its script runs and initializes only once', () => {
+  const { outputText } = ts.transpileModule(readFileSync(new URL('../app/cinematic/metrika.tsx', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  for (const diagnostic of [null, 'test-diagnostic']) {
+    const exports = {};
+    const calls = [];
+    const window = { location: { href: 'https://cdek-fm.ru/', origin: 'https://cdek-fm.ru' }, parent: { postMessage() {} } };
+    const document = {
+      referrer: '',
+      addEventListener() {},
+      createElement: () => ({ dataset: {} }),
+      head: {
+        appendChild(script) {
+          const queue = window.ym.a;
+          assert.equal(queue.length, 1, 'Yandex finds init as soon as the tag executes');
+          assert.equal(queue[0][0], 105895560);
+          assert.equal(queue[0][1], 'init');
+          assert.equal(queue[0][2].webvisor, !diagnostic);
+          assert.equal(Boolean(queue[0][2].defer), Boolean(diagnostic));
+          window.ym = (...args) => calls.push(args);
+          for (const args of queue) window.ym(...args);
+          script.onload();
+        },
+      },
+    };
+    runInNewContext(outputText, {
+      exports, window, document,
+      require: name => name === 'react' ? {} : { metrikaId: /^[1-9][0-9]+$/ },
+      setTimeout: () => 0, clearTimeout() {},
+    });
+    exports.startMetrika('105895560', true, diagnostic);
+    assert.equal(calls.filter(args => args[1] === 'init').length, 1);
+  }
+});
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
 import { randomUUID, scryptSync } from 'node:crypto';
 import path from 'node:path';
 import { database, migrate, localDB, localBucket, createLocalBucket } from '../server/storage.mjs';
