@@ -27,6 +27,7 @@ test('Metrika queues init before its script runs and initializes only once', () 
       createElement: () => ({ dataset: {} }),
       head: {
         appendChild(script) {
+          assert.equal(script.src, 'https://mc.yandex.ru/metrika/tag.js?id=105895560');
           const queue = window.ym.a;
           assert.equal(queue.length, 1, 'Yandex finds init as soon as the tag executes');
           assert.equal(queue[0][0], 105895560);
