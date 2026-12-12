@@ -5,6 +5,7 @@ type Counter = ((...args: unknown[]) => void) & { a?: unknown[][]; l?: number };
 declare global { interface Window { ym?: Counter; cdekMetrika?: string } }
 let current: { key: string; goal: (name: string) => void; dispose: () => void } | undefined;
 let disposal: ReturnType<typeof setTimeout> | undefined;
+let bootstrap: Counter | undefined;
 export function metric(goal: 'chat_message' | 'track_request' | 'radio_play' | 'video_open') {
   current?.goal(goal);
 }
@@ -15,7 +16,8 @@ export function startMetrika(id: string, webvisor: boolean, diagnostic: string |
     current?.dispose();
     if (!window.ym) {
       const queue: Counter = (...args) => { (queue.a ??= []).push(args); };
-      queue.l = Date.now(); window.ym = queue;
+      queue.a = [];
+      queue.l = Date.now(); bootstrap = queue; window.ym = queue;
     }
     let initialized = false;
     const pendingGoals: string[] = [];
@@ -32,11 +34,16 @@ export function startMetrika(id: string, webvisor: boolean, diagnostic: string |
     script.onload = () => {
       report('loaded'); initialized = true;
       if (!diagnostic) window.cdekMetrika = id;
-      window.ym?.(Number(id), 'init', { ssr: true, webvisor: diagnostic ? false : webvisor,
-        clickmap: true, ecommerce: 'dataLayer', referrer: document.referrer, url: window.location.href,
-        accurateTrackBounce: true, trackLinks: true, triggerEvent: true, ...(diagnostic ? { defer: true } : {}) });
       for (const goal of pendingGoals.splice(0)) window.ym?.(Number(id), 'reachGoal', goal);
     };
+    // The tag reads the bootstrap queue as soon as its script executes.
+    const counter = window.ym;
+    const queue = counter === bootstrap ? counter.a : undefined;
+    const index = queue?.length ?? 0;
+    counter(Number(id), 'init', { ssr: true, webvisor: diagnostic ? false : webvisor,
+      clickmap: true, ecommerce: 'dataLayer', referrer: document.referrer, url: window.location.href,
+      accurateTrackBounce: true, trackLinks: true, triggerEvent: true, ...(diagnostic ? { defer: true } : {}) });
+    const queuedInit = queue?.[index];
     document.head.appendChild(script);
     current = { key, goal: name => {
       if (diagnostic) return;
@@ -45,7 +52,9 @@ export function startMetrika(id: string, webvisor: boolean, diagnostic: string |
     }, dispose: () => {
       clearTimeout(timer); script.onload = script.onerror = null; script.remove();
       document.removeEventListener(event, ready);
-      if (initialized) window.ym?.(Number(id), 'destruct');
+      const pending = !initialized && queuedInit && window.ym === counter ? (queue?.indexOf(queuedInit) ?? -1) : -1;
+      if (pending >= 0) queue?.splice(pending, 1);
+      else window.ym?.(Number(id), 'destruct');
       delete window.cdekMetrika;
     } };
   }
