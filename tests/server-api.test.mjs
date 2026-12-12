@@ -1,5 +1,18 @@
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { parseMetrikaSnippet } from '../app/metrika-import.ts';
+
+test('Metrika TXT extracts consistent identifiers and only supported data', () => {
+  assert.deepEqual(parseMetrikaSnippet(`<script src="https://mc.yandex.ru/metrika/tag.js?id=105895560"></script>
+    ym(105895560, 'init', {webvisor: true, trackLinks: true, url: location.href});
+    <img src="https://mc.yandex.ru/watch/105895560" />`), { id: '105895560', webvisor: true });
+  assert.deepEqual(parseMetrikaSnippet('https://mc.yandex.ru/watch/105895560'), { id: '105895560' });
+  assert.deepEqual(parseMetrikaSnippet(`ym(105895560,'init',{webvisor:false}); alert('ignored, never executed')`), { id: '105895560', webvisor: false });
+  for (const bad of ['', 'not a snippet', `ym(105895560,'init',{webvisor:tru})`, `ym(105895560,'init',{webvisor:true`,
+    `ym(105895560,'init',{}); https://mc.yandex.ru/watch/123456`,
+    `ym(105895560,'init',{webvisor:true});ym(105895560,'init',{webvisor:false})`,
+    'https://mc.yandex.ru/watch/0', 'x'.repeat(65537)]) assert.throws(() => parseMetrikaSnippet(bad));
+});
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { randomUUID, scryptSync } from 'node:crypto';
 import path from 'node:path';
@@ -437,7 +450,7 @@ test('public settings expose only the selected edition and publishing a phase ch
   const saved = await call(settings.PUT, '/api/admin/settings', 'PUT', { studio, revision: 0 }, authenticated());
   assert.equal(saved.status, 200);
   const visible = await (await call(publicSettings.GET, '/api/site-settings')).json();
-  assert.deepEqual(Object.keys(visible).sort(), ['contacts', 'edition', 'metrika', 'phase', 'revision']);
+  assert.deepEqual(Object.keys(visible).sort(), ['contacts', 'edition', 'metrika', 'metrikaEnabled', 'metrikaWebvisor', 'phase', 'revision']);
   assert.equal(visible.phase, 'live'); assert.deepEqual(visible.edition, studio.editions.live);
   const song = { id: randomUUID(), client: randomUUID(), title: 'An on-air song' };
   assert.equal((await call(tracks.POST, '/api/track-requests', 'POST', song)).status, 201);

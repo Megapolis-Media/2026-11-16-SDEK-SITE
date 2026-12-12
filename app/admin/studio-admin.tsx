@@ -1,6 +1,7 @@
 'use client';
 
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { parseMetrikaSnippet } from '../metrika-import';
 import NextImage from 'next/image';
 import { editorName, type GreetingMessage, type TrackItem } from '../chat-types';
 import { GreetingProvider, useGreetings } from '../cinematic/greetings';
@@ -439,16 +440,59 @@ function ContactSettings({ value, change }: { value: Contacts; change: (patch: P
   </>;
 }
 
-function Metrics({ value, change }: { value: string; change: (id: string) => void }) {
+function Metrics({ value, enabled, webvisor, saved, change }: { value: string; enabled: boolean; webvisor: boolean;
+  saved: Studio; change: (patch: Partial<Studio>) => void }) {
+  const [candidate, setCandidate] = useState<{ id: string; webvisor?: boolean } | null>(null);
+  const [importError, setImportError] = useState('');
+  const [diagnostic, setDiagnostic] = useState('');
+  const [check, setCheck] = useState<string | null>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const upload = useRef(0);
+  useEffect(() => {
+    if (!check) return;
+    const timer = setTimeout(() => { setDiagnostic('Нет ответа от проверочной страницы за 20 секунд. Проверьте сеть и вход в редакцию.'); setCheck(null); }, 20000);
+    const receive = (event: MessageEvent) => {
+      if (event.origin !== location.origin || event.source !== frame.current?.contentWindow || event.data?.type !== 'cdek-metrika-check'
+        || event.data.nonce !== check || event.data.id !== saved.metrika) return;
+      const state = event.data.state;
+      setDiagnostic(state === 'loaded' ? 'Штатный скрипт Яндекса загружен. Ожидаем подтверждение инициализации…' : state === 'initialized'
+        ? `Счётчик ${saved.metrika}: скрипт загружен, инициализация подтверждена. Проверка без записи визита и Вебвизора.` : String(state));
+      if (state !== 'loaded') { clearTimeout(timer); setCheck(null); }
+    };
+    window.addEventListener('message', receive);
+    return () => { clearTimeout(timer); window.removeEventListener('message', receive); };
+  }, [check, saved.metrika]);
+  async function importFile(file?: File) {
+    const generation = ++upload.current; setCandidate(null); setImportError('');
+    if (!file) return;
+    try {
+      if (file.size > 65536) throw new Error('Файл больше 64 КБ.');
+      const parsed = parseMetrikaSnippet(await file.text());
+      if (generation === upload.current) setCandidate(parsed);
+    } catch (reason) { if (generation === upload.current) setImportError(reason instanceof Error ? reason.message : 'Не удалось прочитать TXT.'); }
+  }
   return <>
     <div className="studio-page-title"><h1>Яндекс.Метрика</h1><p>Счётчик посещений и действий на публичном сайте.</p></div>
     <div className="studio-metrika-grid">
       <Card title="Счётчик">
         <label className="studio-field"><span>Номер счётчика</span>
           <input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={12} value={value} placeholder="Например, 12345678"
-            onChange={event => change(event.target.value.replace(/\D/g, ''))} />
+            onChange={event => change({ metrika: event.target.value.replace(/\D/g, '') })} />
         </label>
-        <p className="studio-note">Введите номер из Яндекс.Метрики и опубликуйте изменения. Оставьте поле пустым, чтобы отключить счётчик.</p>
+        <Switch label="Включить счётчик" checked={enabled} onChange={metrikaEnabled => change({ metrikaEnabled })} />
+        <Switch label="Вебвизор" checked={webvisor} onChange={metrikaWebvisor => change({ metrikaWebvisor })} />
+        <p className="studio-note">Изменения вступят в силу после «Опубликовать». Отключение сохраняет номер счётчика.</p>
+        <label className="studio-field"><span>Импорт TXT-сниппета Яндекса</span><input type="file" accept=".txt,text/plain" onChange={event => { void importFile(event.target.files?.[0]); event.target.value = ''; }} /></label>
+        {importError && <p role="alert">{importError}</p>}
+        {candidate && <div role="status"><p>Найден счётчик: <strong>{candidate.id}</strong>. Вебвизор: {candidate.webvisor === undefined ? 'не указан — сохраняется текущая настройка' : candidate.webvisor ? 'включён' : 'выключен'}.</p>
+          <button type="button" className="studio-publish" onClick={() => { change({ metrika: candidate.id, ...(candidate.webvisor === undefined ? {} : { metrikaWebvisor: candidate.webvisor }) }); setCandidate(null); }}>Использовать в черновике</button></div>}
+        <p className="studio-note">Загруженный код не исполняется и не сохраняется. Импорт не меняет опубликованный счётчик без подтверждения и публикации.</p>
+        <button type="button" className="studio-publish" disabled={!!check || !saved.metrika || !saved.metrikaEnabled || value !== saved.metrika || enabled !== saved.metrikaEnabled || webvisor !== saved.metrikaWebvisor}
+          onClick={() => { setDiagnostic(`Проверяем опубликованный счётчик ${saved.metrika}…`); setCheck(crypto.randomUUID()); }}>Проверить подключение</button>
+        {diagnostic && <p role="status">{diagnostic}</p>}
+        {check && <iframe ref={frame} hidden title="Проверка Метрики без визита" src={'/?metrika-check=' + check} />}
+        <p className="studio-note">Проверка доступна для сохранённого включённого счётчика. Админка и локальный предпросмотр не записывают обычные визиты. Получение данных в отчётах проверяется отдельно в кабинете Яндекса.</p>
+        {saved.metrika && <a href={'https://metrika.yandex.ru/dashboard?id=' + saved.metrika} target="_blank" rel="noopener noreferrer">Открыть кабинет счётчика {saved.metrika}</a>}
       </Card>
       <Card title="Действия для целей">
         {[['Сообщение в чате', 'chat_message'], ['Заявка на песню', 'track_request'],
@@ -610,7 +654,7 @@ export function StudioAdmin({ initial }: { initial: StudioDocument }) {
         {tab === 'chat' && <Inbox data={data} error={reportError} reload={reload} />}
         {tab === 'support' && <SupportInbox />}
         {tab === 'stats' && <Stats data={data} error={reportError} reload={reload} />}
-        {tab === 'metrics' && <Metrics value={draft.metrika} change={metrika => { setDraft(previous => ({ ...previous, metrika })); setNotice(''); }} />}
+        {tab === 'metrics' && <Metrics value={draft.metrika} enabled={draft.metrikaEnabled} webvisor={draft.metrikaWebvisor} saved={saved.studio} change={patch => { setDraft(previous => ({ ...previous, ...patch })); setNotice(''); }} />}
       </main>
     </div>
   </div>;

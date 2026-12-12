@@ -78,7 +78,7 @@ export function Site({ initial, editorial }: { initial: PublicEdition; editorial
     <OnAirProvider radioSource={edition.radioUrl} videoSource={edition.tvUrl} radioEnabled={edition.radioEnabled}
       tvEnabled={edition.tvEnabled && edition.blocks.television.visible}>
       <LiveScene edition={edition} />
-      <Metrika id={current.metrika} />
+      <Metrika id={current.metrika} enabled={current.metrikaEnabled} webvisor={current.metrikaWebvisor} editorial={editorial} />
       <header className="site-header">
         <div className="header-content">
           <a href={edition.blocks.broadcast.visible ? "#broadcast" : "#" + first} className="brand" aria-label="СДЭК">
